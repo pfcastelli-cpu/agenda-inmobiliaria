@@ -4,6 +4,7 @@
 // agenda_casos_detectados (sql/125). Si esa tabla aún no existe, se recuerdan en el navegador (localStorage).
 import { montarLineaTiempo, eventoDeCorreo, FAMILIA } from './casos-linea-tiempo.js';
 import { rotuloInmueble } from './casos-direcciones.js';
+import { colorMes, claveMes, rotuloMes } from './casos-panorama.js';
 
 const UNO = { terminacion: 'Terminación', mantenimiento: 'Mantenimiento', pqr: 'PQR', asamblea: 'Asamblea' };
 const LS = 'casos_detectados_verificados';
@@ -173,14 +174,22 @@ export function htmlListaDetectados(lista, escape) {
   return `<section aria-label="Detectados por correo" style="margin-top:16px">
     <h3 style="margin:0">Detectados por correo (${visibles.length})</h3>
     <p class="v-muted" style="margin:2px 0 8px">El lector armó estos casos solo, leyendo los correos. «Por verificar» quiere decir que nadie ha confirmado todavía que esos correos sí son de ese caso. Abra uno, mire «Qué falta» y pulse «Está bien».</p>
-    <div style="display:grid;gap:10px">${visibles.map((g) => {
+    ${porMes(visibles).map(([k, grupo]) => `<details open style="margin-top:12px;border-left:8px solid ${colorMes(k)};background:${colorMes(k)}0D;border-radius:6px;padding:4px 10px 10px"><summary style="cursor:pointer;font-weight:700;font-size:16px;color:${colorMes(k)};text-transform:capitalize;min-height:34px">${escape(rotuloMes(k))} <span style="font-size:13px;font-weight:500;color:#586780">(${grupo.length})</span></summary>
+    <div style="display:grid;gap:10px;margin-top:6px">${grupo.map((g) => {
       const ok = estadoDe(g.clave).estado === 'verificado';
       const falta = faltantes(g);
       return `<button type="button" class="dt-tarj" data-det-abrir="${escape(g.clave)}"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><strong>${escape(g.titulo)}</strong><span class="dt-sello ${ok ? 'ok' : ''}">${ok ? '✓ Verificado' : 'Por verificar'}</span></div>
         ${falta.length ? `<div style="font-size:13px;margin-top:3px;color:#8F5500">Falta: ${escape(falta.join(' · '))}</div>` : ''}
         <div class="v-muted" style="font-size:13px;margin-top:3px">${g.correos.length} correo${g.correos.length === 1 ? '' : 's'} · del ${escape(fecha(g.primero))} al ${escape(fecha(g.ultimo))}</div>
         <div class="dt-chips">${hitosEfectivos(g).map((h) => `<span class="dt-chip ${h.ok ? '' : 'no'}">${h.ok ? '✓' : h.no ? '✗' : '—'} ${escape(h.rotulo)}${h.correo ? ': ' + escape(fecha(h.correo.fecha)) : (h.manual ? ': ' + escape(h.manual) : '')}</span>`).join('')}</div></button>`;
-    }).join('')}</div></section>`;
+    }).join('')}</div></details>`).join('')}</section>`;
+}
+
+/** Agrupa por el mes del último correo (el más reciente primero). */
+function porMes(lista) {
+  const m = new Map();
+  lista.forEach((g) => { const k = claveMes(String(g.ultimo || '').slice(0, 10)); if (!m.has(k)) m.set(k, []); m.get(k).push(g); });
+  return [...m.entries()].sort((a, b) => (a[0] === 'sin-fecha') - (b[0] === 'sin-fecha') || b[0].localeCompare(a[0]));
 }
 
 /* ------------------------------ Detalle ------------------------------ */

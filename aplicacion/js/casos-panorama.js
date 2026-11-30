@@ -4,7 +4,7 @@ import { cargarDirecciones, dirInmueble, ubicacionCaso } from './casos-direccion
 // Solo pinta HTML a partir de las filas que trae casos-inmuebles.js. No guarda nada ni usa datos personales.
 
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-const AZUL = '#1A2C45'; const ROJO = '#B3261E'; const AMBAR = '#B26A00'; const VERDE = '#0B7A75'; const GRIS = '#586780';
+const AZUL = '#1A2C45'; const ROJO = '#B3261E'; const AMBAR = '#8F5500'; const VERDE = '#0B7A75'; const GRIS = '#586780';
 
 export const claveMes = (iso) => (iso ? iso.slice(0, 7) : 'sin-fecha');
 export const rotuloMes = (k) => (k === 'sin-fecha' ? 'Sin fecha' : `${MESES[+k.slice(5, 7) - 1]} ${k.slice(0, 4)}`);
@@ -16,7 +16,11 @@ const dias = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
 const sumarDias = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 
 /** Estado inicial de los filtros (lo guarda casos-inmuebles.js para que no se pierda al abrir un caso y volver). */
-export const filtrosIniciales = () => ({ atajo: 'todos', mes: '', ciudad: '', quien: '', estado: '' });
+export const filtrosIniciales = () => ({ atajo: 'todos', mes: '', anio: '', inm: '', ciudad: '', quien: '', estado: '' });
+
+/** Un color por mes del año (siempre acompañado del nombre del mes). */
+const COLORES_MES = ['#2E6FBA', '#7A4FBF', '#006874', '#8E3B7B', '#455A9B', '#6D4C41', '#00629B', '#4B4BA8', '#6B5A2A', '#A0357A', '#3B6E8F', '#5D4A9C'];
+export const colorMes = (k) => (k && k !== 'sin-fecha' ? COLORES_MES[(+k.slice(5, 7) - 1) % 12] : '#586780');
 
 /** Fecha que ordena y agrupa cada tipo de caso. */
 export function fechaClave(c) {
@@ -30,6 +34,7 @@ export function fechaClave(c) {
 const CAMPOS = {
   terminacion: { quien: ['Quién pide', (c) => c.datos?.solicitante], estado: ['Estado de la solicitud', (c) => c.datos?.estado_solicitud], tercero: ['Ciudad', (c) => c.datos?.ciudad] },
   asamblea: { quien: ['Clase', (c) => c.datos?.tipo_asamblea], estado: ['Modalidad', (c) => c.datos?.modalidad], tercero: ['Ciudad', (c) => c.datos?.ciudad] },
+  pqr: { quien: ['Clase', (c) => ({ peticion: 'Derecho de petición', queja: 'Queja', reclamo: 'Reclamo', sugerencia: 'Sugerencia' }[c.datos?.clase] || c.datos?.clase)], estado: ['Canal', (c) => c.datos?.canal], tercero: ['Ciudad', (c) => c.datos?.ciudad] },
   mantenimiento: { quien: ['Estado', (c) => c.datos?.estado_sedi], estado: ['Cotización', (c) => c.datos?.cotizacion], tercero: ['Responsable del pago', (c) => c.datos?.paga] },
 };
 const ciudadDe = (c) => CAMPOS[c.tipo]?.tercero[1](c);
@@ -43,6 +48,7 @@ const NOMBRE_ATAJO = Object.fromEntries(ATAJOS);
 
 function pasaTiempo(c, f, hoy) {
   const fc = fechaClave(c); const k = claveMes(fc);
+  if (f.anio && !(fc || '').startsWith(f.anio)) return false;
   switch (f.atajo) {
     case 'este_mes': return k === claveMes(hoy);
     case 'prox_mes': return k === sumarMes(claveMes(hoy), 1);
@@ -57,6 +63,7 @@ function pasaTiempo(c, f, hoy) {
 function aplicar(lista, f, tipo, hoy, omitir = '') {
   const C = CAMPOS[tipo];
   return lista.filter((c) => (omitir === 'tiempo' || pasaTiempo(c, f, hoy))
+    && (omitir === 'inm' || !f.inm || ubicacionCaso(c) === f.inm)
     && (omitir === 'ciudad' || !f.ciudad || ciudadDe(c) === f.ciudad)
     && (omitir === 'quien' || !f.quien || C.quien[1](c) === f.quien)
     && (omitir === 'estado' || !f.estado || C.estado[1](c) === f.estado));
@@ -109,6 +116,10 @@ function tarjeta(c, hoy, escape) {
     if (d.paga && d.paga !== 'Sin definir') etiquetas.push(insignia(`Paga: ${d.paga.toLowerCase()}`, AZUL, escape));
     else etiquetas.push(insignia('Falta definir quién paga', ROJO, escape));
     etiquetas.push(insignia(d.informe_a ? `Informe para: ${d.informe_a}` : 'Informe: falta decidir a quién se envía', d.informe_a ? VERDE : GRIS, escape));
+  } else if (c.tipo === 'pqr') {
+    titulo = c.titulo;
+    if (c.datos?.clase) etiquetas.push(insignia({ peticion: 'Derecho de petición', queja: 'Queja', reclamo: 'Reclamo', sugerencia: 'Sugerencia' }[c.datos.clase] || c.datos.clase, AZUL, escape));
+    if (c.datos?.canal) etiquetas.push(insignia(c.datos.canal, GRIS, escape));
   } else {
     titulo = c.copropiedad || c.titulo;
     if (d.tipo_asamblea) etiquetas.push(insignia(d.tipo_asamblea, AZUL, escape));
@@ -138,7 +149,7 @@ export function panorama(tipo, filas, f, escape, hoy) {
   const C = CAMPOS[tipo];
   const lista = aplicar(filas, f, tipo, hoy);
   const mesActual = claveMes(hoy);
-  const mesesConCasos = contar(filas.filter((c) => fechaClave(c)), (c) => claveMes(fechaClave(c)));
+  const mesesConCasos = contar(aplicar(filas, { ...f, atajo: 'todos', mes: '' }, tipo, hoy).filter((c) => fechaClave(c)), (c) => claveMes(fechaClave(c)));
   const claveSel = f.atajo === 'mes' ? f.mes : '';
 
   // --- Barra de filtros ---
@@ -149,7 +160,11 @@ export function panorama(tipo, filas, f, escape, hoy) {
       <button type="button" class="v-btn" data-caso-mes-paso="-1" aria-label="Mes anterior" style="min-height:40px">‹</button>
       <label class="v-field" style="min-width:170px">Mes<select id="caso-f-mes" class="v-input"><option value="">— Elegir —</option>${opcionesMes.map((k) => `<option value="${k}" ${claveSel === k ? 'selected' : ''}>${escape(rotuloMes(k))} (${mesesConCasos[k] || 0})</option>`).join('')}</select></label>
       <button type="button" class="v-btn" data-caso-mes-paso="1" aria-label="Mes siguiente" style="min-height:40px">›</button></div>`;
-  const hayFiltro = f.atajo !== 'todos' || f.ciudad || f.quien || f.estado;
+  const hayFiltro = f.atajo !== 'todos' || f.anio || f.inm || f.ciudad || f.quien || f.estado;
+  const anios = [...new Set(filas.map((c) => (fechaClave(c) || '').slice(0, 4)).filter(Boolean))].sort().reverse();
+  const selAnio = `<label class="v-field" style="min-width:110px">Año<select id="caso-f-anio" class="v-input"><option value="">Todos</option>${anios.map((a) => `<option value="${a}" ${f.anio === a ? 'selected' : ''}>${a}</option>`).join('')}</select></label>`;
+  const inms = [...new Set(aplicar(filas, f, tipo, hoy, 'inm').map((c) => ubicacionCaso(c)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+  const selInm = `<label class="v-field" style="min-width:220px;flex:1;max-width:420px">Inmueble<select id="caso-f-inm" class="v-input"><option value="">Todos los inmuebles</option>${inms.map((n) => `<option value="${escape(n)}" ${f.inm === n ? 'selected' : ''}>${escape(n)}</option>`).join('')}</select></label>`;
   const masAbierto = typeof window === 'undefined' || window.innerWidth >= 700 || f.ciudad || f.quien || f.estado;
   const secundarios = `<details ${masAbierto ? 'open' : ''} style="margin-top:8px"><summary style="cursor:pointer;font-size:13px;font-weight:600;color:${AZUL};min-height:32px">Más filtros${f.ciudad || f.quien || f.estado ? ' (activos)' : ''}</summary>
       <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:8px">
@@ -159,11 +174,12 @@ export function panorama(tipo, filas, f, escape, hoy) {
   const etiqueta = (t, clave) => `<button type="button" data-caso-quitar="${clave}" aria-label="Quitar filtro ${escape(t)}" style="cursor:pointer;border:1px solid ${AZUL}55;background:${AZUL}12;border-radius:999px;padding:3px 10px;font:inherit;font-size:12px;color:${AZUL}">${escape(t)} ✕</button>`;
   const activos = [
     f.atajo !== 'todos' ? etiqueta(f.atajo === 'mes' ? rotuloMes(f.mes) : NOMBRE_ATAJO[f.atajo], 'atajo') : '',
+    f.anio ? etiqueta('Año ' + f.anio, 'anio') : '', f.inm ? etiqueta(f.inm, 'inm') : '',
     f.ciudad ? etiqueta(f.ciudad, 'ciudad') : '', f.quien ? etiqueta(f.quien, 'quien') : '', f.estado ? etiqueta(f.estado, 'estado') : '',
   ].filter(Boolean);
   const barra = `<div role="search" aria-label="Filtros" style="margin-top:14px">
       <div style="display:flex;gap:8px;overflow-x:auto;padding:2px 2px 8px" role="group" aria-label="Atajos de tiempo">${atajos}</div>
-      ${selMes}${secundarios}
+      <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">${selAnio}${selMes}${selInm}</div>${secundarios}
       <div aria-live="polite" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px;font-size:13px"><strong>${lista.length} de ${filas.length} casos</strong>${activos.join('')}${hayFiltro ? `<button type="button" data-caso-limpiar class="v-btn" style="min-height:32px;padding:2px 10px">Limpiar filtros</button>` : ''}</div></div>`;
 
   // --- Resumen (refleja el filtro) ---
@@ -172,6 +188,8 @@ export function panorama(tipo, filas, f, escape, hoy) {
     ? [['Casos de mantenimiento', lista.length, AZUL], ['Falta definir quién paga', lista.filter((c) => !c.datos?.paga || c.datos.paga === 'Sin definir').length, ROJO], ['Esperando al propietario', lista.filter((c) => c.datos?.estado_sedi === 'Esperando al propietario').length, AMBAR], ['Sin cotizar', lista.filter((c) => (c.datos?.cotizacion || 'Pendiente') === 'Pendiente').length, '#7A4FBF']]
     : tipo === 'terminacion'
     ? [['Terminaciones', lista.length, AZUL], ['Aviso con menos de 3 meses', cortas, ROJO], ['Con propuesta enviada', lista.filter((c) => (c.datos?.estado_solicitud || '').startsWith('Env')).length, AMBAR], ['Pide el propietario', lista.filter((c) => c.datos?.solicitante === 'Propietario').length, '#7A4FBF']]
+    : tipo === 'pqr'
+    ? [['PQRs', lista.length, AZUL], ['Vencidas', lista.filter((c) => vencido(c, hoy)).length, ROJO], ['Derechos de petición', lista.filter((c) => c.datos?.clase === 'peticion').length, AMBAR]]
     : [['Asambleas', lista.length, AZUL], ['Próximas', lista.filter((c) => pendiente(c) && fechaClave(c) && fechaClave(c) >= hoy).length, VERDE], ['Falta avisar al propietario', lista.filter((c) => c.datos?.propietario_avisado === 'no').length, ROJO], ['Fecha por confirmar', lista.filter((c) => !fechaClave(c)).length, GRIS]])
     .map(([t, n, col]) => `<div style="border:1px solid ${col}55;background:${col}0F;border-radius:12px;padding:10px 14px;min-width:130px"><div style="font-size:26px;font-weight:700;color:${col}">${n}</div><div style="font-size:13px">${t}</div></div>`).join('');
   const resumen = `<p class="v-muted" style="margin:14px 0 0;font-size:13px">Resumen de: ${activos.length ? escape([f.atajo !== 'todos' ? (f.atajo === 'mes' ? rotuloMes(f.mes) : NOMBRE_ATAJO[f.atajo]) : '', f.ciudad, f.quien, f.estado].filter(Boolean).join(' · ')) : 'todos los casos'}</p>
@@ -196,7 +214,8 @@ export function panorama(tipo, filas, f, escape, hoy) {
       const pasados = claves.filter((k) => k !== 'sin-fecha' && k < mesActual).sort().reverse();
       cuerpo = [...proximos, ...pasados, ...(porMes['sin-fecha'] ? ['sin-fecha'] : [])].map((k) => {
         const abierto = k === 'sin-fecha' || k >= mesActual;
-        return `<details ${abierto ? 'open' : ''} style="margin-top:16px"><summary style="cursor:pointer;font-weight:700;font-size:17px;color:${AZUL};text-transform:capitalize;min-height:36px">${escape(rotuloMes(k))} <span style="font-size:13px;font-weight:500;color:var(--v-muted)">(${porMes[k].length})${k < mesActual && k !== 'sin-fecha' ? ' · ya pasó' : ''}</span></summary>
+        const col = colorMes(k);
+        return `<details ${abierto ? 'open' : ''} style="margin-top:16px;border-left:8px solid ${col};background:${col}0D;border-radius:6px;padding:4px 10px 10px"><summary style="cursor:pointer;font-weight:700;font-size:17px;color:${col};text-transform:capitalize;min-height:36px">${escape(rotuloMes(k))} <span style="font-size:13px;font-weight:500;color:var(--v-muted)">(${porMes[k].length})${k < mesActual && k !== 'sin-fecha' ? ' · ya pasó' : ''}</span></summary>
           <div style="display:grid;gap:10px;margin-top:8px">${porMes[k].sort(ord).map((c) => tarjeta(c, hoy, escape)).join('')}</div></details>`;
       }).join('');
     }
@@ -209,10 +228,10 @@ export function enlazarPanorama(el, f, hoy, cambio) {
   const ir = (cambios) => { Object.assign(f, cambios); cambio(); };
   el.querySelectorAll('[data-caso-atajo]').forEach((b) => { b.onclick = () => ir({ atajo: b.dataset.casoAtajo, mes: '' }); });
   const sel = el.querySelector('#caso-f-mes');
-  if (sel) sel.onchange = () => ir(sel.value ? { atajo: 'mes', mes: sel.value } : { atajo: 'todos', mes: '' });
-  el.querySelectorAll('[data-caso-mes-paso]').forEach((b) => { b.onclick = () => { const base = f.atajo === 'mes' && f.mes ? f.mes : claveMes(hoy); ir({ atajo: 'mes', mes: sumarMes(base, +b.dataset.casoMesPaso) }); }; });
+  if (sel) sel.onchange = () => ir(sel.value ? { atajo: 'mes', mes: sel.value, anio: '' } : { atajo: 'todos', mes: '' });
+  el.querySelectorAll('[data-caso-mes-paso]').forEach((b) => { b.onclick = () => { const base = f.atajo === 'mes' && f.mes ? f.mes : claveMes(hoy); ir({ atajo: 'mes', mes: sumarMes(base, +b.dataset.casoMesPaso), anio: '' }); }; });
   el.querySelectorAll('[data-caso-ir-mes]').forEach((b) => { b.onclick = () => ir({ atajo: 'mes', mes: b.dataset.casoIrMes }); });
-  [['caso-f-ciudad', 'ciudad'], ['caso-f-quien', 'quien'], ['caso-f-estado', 'estado']].forEach(([id, k]) => { const s = el.querySelector('#' + id); if (s) s.onchange = () => ir({ [k]: s.value }); });
+  [['caso-f-anio', 'anio'], ['caso-f-inm', 'inm'], ['caso-f-ciudad', 'ciudad'], ['caso-f-quien', 'quien'], ['caso-f-estado', 'estado']].forEach(([id, k]) => { const s = el.querySelector('#' + id); if (s) s.onchange = () => ir({ [k]: s.value }); });
   el.querySelectorAll('[data-caso-quitar]').forEach((b) => { b.onclick = () => ir(b.dataset.casoQuitar === 'atajo' ? { atajo: 'todos', mes: '' } : { [b.dataset.casoQuitar]: '' }); });
   el.querySelectorAll('[data-caso-limpiar]').forEach((b) => { b.onclick = () => ir(filtrosIniciales()); });
 }

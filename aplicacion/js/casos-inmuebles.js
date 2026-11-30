@@ -103,7 +103,7 @@ const textoBuscable = (c) => { const d = c.datos || {}; return [c.titulo, c.copr
 const ESTADOS_FIN = ['realizada', 'cerrada', 'cerrado', 'descartado'];
 const diasDesde = (iso, hoy) => Math.round((new Date(hoy + 'T12:00:00') - new Date(String(iso).slice(0, 10) + 'T12:00:00')) / 86400000);
 /** Vigente = no cerrado, y (si es terminación) con entrega no pasada hace más de 60 días. */
-const vigente = (c, hoy) => !c.cerrado_en && !ESTADOS_FIN.includes(c.estado) && !(c.tipo === 'terminacion' && c.datos?.fecha_entrega && diasDesde(c.datos.fecha_entrega, hoy) > 60);
+const vigente = (c, hoy) => !c.cerrado_en && !ESTADOS_FIN.includes(c.estado) && !(c.tipo === 'asamblea' && c.datos?.fecha_asamblea && c.datos.fecha_asamblea < hoy) && !(c.tipo === 'terminacion' && c.datos?.fecha_entrega && diasDesde(c.datos.fecha_entrega, hoy) > 60);
 const detectadoViejo = (g, hoy) => { const ult = (g.correos || []).reduce((m, x) => (x.fecha > m ? x.fecha : m), ''); return ult && diasDesde(ult, hoy) > 60; };
 async function pintarLista(ctx) {
   const { el, supabase, empresaId, escape } = ctx;
@@ -111,8 +111,17 @@ async function pintarLista(ctx) {
   if (ui.nuevo) { el.innerHTML = cabecera(ctx, nCola) + formularioNuevo(); enlazarCabecera(ctx); enlazarNuevo(ctx); return; }
   let q = supabase.from('agenda_casos').select('*').eq('empresa_id', empresaId).eq('tipo', ui.sub)
     .order('prioridad', { ascending: true }).order('fecha_limite', { ascending: true, nullsFirst: false }).limit(500);
-  const { data, error } = await q;
+  let { data, error } = await q;
   const hoy = hoyBogota();
+  if (ui.sub === 'asamblea' && data) {
+    // Una asamblea que ya pasó no puede quedar abierta: se marca realizada y cerrada.
+    const pasadas = data.filter((c) => !c.cerrado_en && !ESTADOS_FIN.includes(c.estado) && c.datos?.fecha_asamblea && c.datos.fecha_asamblea < hoy);
+    if (pasadas.length) {
+      const ahora = new Date().toISOString();
+      const r = await supabase.from('agenda_casos').update({ estado: 'realizada', cerrado_en: ahora }).in('id', pasadas.map((c) => c.id));
+      if (!r.error) { pasadas.forEach((c) => { c.estado = 'realizada'; c.cerrado_en = ahora; }); ui.mensaje = `Se cerraron ${pasadas.length} asamblea(s) que ya habían pasado.`; }
+    }
+  }
   const buscar = coincide(ui.texto);
   const todas = data || [];
   const nFinal = todas.filter((c) => !vigente(c, hoy)).length;
@@ -132,10 +141,10 @@ async function pintarLista(ctx) {
     ${htmlListaDetectados(detectados, escape)}
     ${filas.length === 0 && ui.texto.trim() ? `<div class="v-empty" style="margin-top:16px"><h3>Sin resultados para «${escape(ui.texto.trim())}»</h3><p style="margin-top:8px">Pruebe con el N° del inmueble o parte de la dirección.${ui.ver === 'vigentes' && nFinal ? ' <button type="button" class="v-btn" id="caso-ver-todos">Buscar también en finalizados</button>' : ''}</p></div>`
       : filas.length === 0 ? `<div class="v-empty" style="margin-top:16px"><h3>Sin ${TIPOS[ui.sub].toLowerCase()} registrados</h3><p style="margin-top:8px">${detectados.length ? 'Los casos que armó el lector con los correos están arriba.' : 'Use «Nuevo caso» para agregar uno.'}</p></div>`
-      : (ui.sub === 'terminacion' || ui.sub === 'asamblea' || ui.sub === 'mantenimiento') ? panorama(ui.sub, filas, ui.f, escape, hoy)
+      : (ui.sub === 'terminacion' || ui.sub === 'asamblea' || ui.sub === 'mantenimiento' || ui.sub === 'pqr') ? panorama(ui.sub, filas, ui.f, escape, hoy)
       : `<div style="display:grid;gap:10px;margin-top:14px">${filas.map((c) => tarjeta(ctx, c, hoy)).join('')}</div>`}`;
   enlazarCabecera(ctx);
-  if (ui.sub === 'terminacion' || ui.sub === 'asamblea' || ui.sub === 'mantenimiento') enlazarPanorama(el, ui.f, hoy, () => renderCasos(ctx));
+  if (['terminacion', 'asamblea', 'mantenimiento', 'pqr'].includes(ui.sub)) enlazarPanorama(el, ui.f, hoy, () => renderCasos(ctx));
   el.querySelector('#caso-ver').onchange = (e) => { ui.ver = e.target.value; renderCasos(ctx); };
   const inp = el.querySelector('#caso-texto');
   let espera;
