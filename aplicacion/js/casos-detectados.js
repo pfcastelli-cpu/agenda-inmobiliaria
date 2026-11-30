@@ -185,10 +185,13 @@ export function htmlListaDetectados(lista, escape) {
     }).join('')}</div></details>`).join('')}</section>`;
 }
 
-/** Agrupa por el mes del último correo (el más reciente primero). */
+/** Fecha en que será la asamblea (la anota una persona en el caso detectado); '' si no se sabe. */
+export const fechaAsambleaDet = (g) => (g.tipo === 'asamblea' ? estadoDe(g.clave).datos?.fecha_asamblea || '' : '');
+
+/** Agrupa por mes: las asambleas por la fecha en que serán; lo demás por el último correo (el más reciente primero). */
 function porMes(lista) {
   const m = new Map();
-  lista.forEach((g) => { const k = claveMes(String(g.ultimo || '').slice(0, 10)); if (!m.has(k)) m.set(k, []); m.get(k).push(g); });
+  lista.forEach((g) => { const k = g.tipo === 'asamblea' ? claveMes(fechaAsambleaDet(g)) : claveMes(String(g.ultimo || '').slice(0, 10)); if (!m.has(k)) m.set(k, []); m.get(k).push(g); });
   return [...m.entries()].sort((a, b) => (a[0] === 'sin-fecha') - (b[0] === 'sin-fecha') || b[0].localeCompare(a[0]));
 }
 
@@ -208,11 +211,12 @@ export function htmlDetalleDetectado(g, escape) {
     ['Primer correo', escape(fecha(g.primero))],
     ['Último movimiento', escape(fecha(g.ultimo))],
     ['Correos leídos', String(g.correos.length)],
-    ...(g.tipo === 'asamblea' ? [['Quién asistirá por la empresa', d.asistente ? escape(d.asistente) : '<span class="dt-falta">Sin asignar</span>']] : []),
+    ...(g.tipo === 'asamblea' ? [['Fecha de la asamblea', d.fecha_asamblea ? escape(fecha(d.fecha_asamblea)) : '<span class="dt-falta">Sin fecha: anótela abajo</span>'], ['Quién asistirá por la empresa', d.asistente ? escape(d.asistente) : '<span class="dt-falta">Sin asignar</span>']] : []),
   ], escape);
   const que = ok ? '' : `<div class="dt-aviso"><strong>¿Qué es «por verificar»?</strong> El lector armó este caso solo con los correos. Usted debe confirmar que los correos de abajo sí son de este caso${falta.length ? ' y completar lo que falta: <strong>' + escape(falta.join(', ')) + '</strong>' : ''}. Luego pulse «Está bien».</div>`;
   const completar = g.tipo === 'asamblea' ? `<section class="dt-hitos" aria-label="Completar datos"><h3 style="background:#8F5500">Complete lo que el lector no pudo saber</h3>
     <form id="det-form" style="padding:12px 14px;display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">
+      <label class="v-field">Fecha de la asamblea<input id="det-fecha" class="v-input" type="date" value="${escape(d.fecha_asamblea || '')}"></label>
       <label class="v-field">¿Quién asistirá por la empresa?<input id="det-asistente" class="v-input" list="det-asesores" maxlength="80" value="${escape(d.asistente || '')}" placeholder="Nombre de la persona"><datalist id="det-asesores">${ctxDet.asesores.map((n) => `<option value="${escape(n)}">`).join('')}</datalist></label>
       <label class="v-field">¿Se avisó al propietario?<select id="det-avisado" class="v-input">${['pendiente', 'si', 'no'].map((v) => `<option value="${v}" ${(d.propietario_avisado || 'pendiente') === v ? 'selected' : ''}>${{ pendiente: 'Pendiente / no sé', si: 'Sí', no: 'No' }[v]}</option>`).join('')}</select></label>
       <label class="v-field">¿El propietario dio poder o autorización?<select id="det-poder" class="v-input">${['pendiente', 'si', 'no'].map((v) => `<option value="${v}" ${(d.poder || 'pendiente') === v ? 'selected' : ''}>${{ pendiente: 'Pendiente / no sé', si: 'Sí', no: 'No' }[v]}</option>`).join('')}</select></label>
@@ -240,7 +244,7 @@ export function enlazarDetalleDetectado(el, g, escape, volver, repintar) {
   const form = el.querySelector('#det-form');
   if (form) form.onsubmit = async (ev) => {
     ev.preventDefault();
-    const m = await guardarEstado(g.clave, g.tipo, { datos: { asistente: el.querySelector('#det-asistente').value.trim(), propietario_avisado: el.querySelector('#det-avisado').value, poder: el.querySelector('#det-poder').value } });
+    const m = await guardarEstado(g.clave, g.tipo, { datos: { fecha_asamblea: el.querySelector('#det-fecha').value, asistente: el.querySelector('#det-asistente').value.trim(), propietario_avisado: el.querySelector('#det-avisado').value, poder: el.querySelector('#det-poder').value } });
     if (m) return aviso(m);
     repintar();
   };

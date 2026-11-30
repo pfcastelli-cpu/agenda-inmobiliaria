@@ -8,7 +8,7 @@ import { cargarComunicaciones, montarPanel, nuevoEstado } from './casos-comunica
 
 import { cargarEventos, montarLineaTiempo, eventoDeCorreo, FAMILIA } from './casos-linea-tiempo.js';
 const escapeAttr = (t) => String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-import { cargarCorreosEmpresa, agruparDetectados, htmlListaDetectados, htmlDetalleDetectado, enlazarDetalleDetectado, fichaHtml } from './casos-detectados.js';
+import { cargarCorreosEmpresa, agruparDetectados, htmlListaDetectados, fechaAsambleaDet, htmlDetalleDetectado, enlazarDetalleDetectado, fichaHtml } from './casos-detectados.js';
 import { pintarCorreos, pintarPendientesSedi, contarCorreosPendientesSedi, reiniciarCorreos } from './casos-correos.js';
 import { cargarAjustes, htmlAjustes, enlazarAjustes, pedirOpinion, htmlOpinion } from './casos-ia.js';
 import { htmlQueSigue, htmlClasificacion, leerClasificacion, bloqueoDeEstado } from './casos-mantenimiento.js';
@@ -104,7 +104,7 @@ const ESTADOS_FIN = ['realizada', 'cerrada', 'cerrado', 'descartado'];
 const diasDesde = (iso, hoy) => Math.round((new Date(hoy + 'T12:00:00') - new Date(String(iso).slice(0, 10) + 'T12:00:00')) / 86400000);
 /** Vigente = no cerrado, y (si es terminación) con entrega no pasada hace más de 60 días. */
 const vigente = (c, hoy) => !c.cerrado_en && !ESTADOS_FIN.includes(c.estado) && !(c.tipo === 'asamblea' && c.datos?.fecha_asamblea && c.datos.fecha_asamblea < hoy) && !(c.tipo === 'terminacion' && c.datos?.fecha_entrega && diasDesde(c.datos.fecha_entrega, hoy) > 60);
-const detectadoViejo = (g, hoy) => { const ult = (g.correos || []).reduce((m, x) => (x.fecha > m ? x.fecha : m), ''); return ult && diasDesde(ult, hoy) > 60; };
+const detectadoViejo = (g, hoy) => { if (g.tipo === 'asamblea' && fechaAsambleaDet(g)) return fechaAsambleaDet(g) < hoy;  const ult = (g.correos || []).reduce((m, x) => (x.fecha > m ? x.fecha : m), ''); return ult && diasDesde(ult, hoy) > 60; };
 async function pintarLista(ctx) {
   const { el, supabase, empresaId, escape } = ctx;
   const nCola = await contarCola(ctx);
