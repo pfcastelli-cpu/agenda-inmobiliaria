@@ -189,7 +189,7 @@ export function panorama(tipo, filas, f, escape, hoy) {
     const porMes = {};
     lista.forEach((c) => { const k = claveMes(fechaClave(c)); (porMes[k] ||= []).push(c); });
     const ord = (a, b) => (fechaClave(a) || '9').localeCompare(fechaClave(b) || '9');
-    if (f.atajo === 'mes' || Object.keys(porMes).length === 1) cuerpo = `<div style="display:grid;gap:10px;margin-top:14px">${lista.slice().sort(ord).map((c) => tarjeta(c, hoy, escape)).join('')}</div>`;
+    if (f.atajo === 'mes') cuerpo = `<div style="display:grid;gap:10px;margin-top:14px">${lista.slice().sort(ord).map((c) => tarjeta(c, hoy, escape)).join('')}</div>`;
     else {
       const claves = Object.keys(porMes);
       const proximos = claves.filter((k) => k !== 'sin-fecha' && k >= mesActual).sort();

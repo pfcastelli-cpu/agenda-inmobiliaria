@@ -34,7 +34,7 @@ const PRIORIDAD = { 1: 'Urgente', 2: 'Esta semana', 3: 'Pendiente' };
 const COLOR_PRIORIDAD = { 1: '#B3261E', 2: '#B26A00', 3: '#1A2C45' };
 
 const tipoDetectadoPrefijo = () => ui.sub + '|';
-const ui = { sub: 'terminacion', ver: 'abiertos', texto: '', abierto: null, nuevo: false, mensaje: '', f: filtrosIniciales() };
+const ui = { sub: 'terminacion', ver: 'vigentes', texto: '', abierto: null, nuevo: false, mensaje: '', f: filtrosIniciales() };
 
 const hoyBogota = () => new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10);
 const fechaCorta = (iso) => (iso ? new Date(iso + 'T12:00:00').toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
@@ -55,7 +55,7 @@ export function clasificarTerminacion(d = {}) {
 
 /** Abre «Casos» directamente en una pestaña (por ejemplo la de Asambleas desde el menú). */
 export function abrirCasosEn(sub) { if (TIPOS[sub]) { ui.sub = sub; ui.abierto = null; ui.nuevo = false; } }
-export function reiniciarCasos() { reiniciarCorreos(); Object.assign(ui, { sub: 'terminacion', ver: 'abiertos', texto: '', abierto: null, nuevo: false, mensaje: '', f: filtrosIniciales() }); }
+export function reiniciarCasos() { reiniciarCorreos(); Object.assign(ui, { sub: 'terminacion', ver: 'vigentes', texto: '', abierto: null, nuevo: false, mensaje: '', f: filtrosIniciales() }); }
 
 export async function renderCasos(ctx) {
   ctx.el.innerHTML = '<p class="v-muted">Cargando casos…</p>';
@@ -96,37 +96,51 @@ async function contarCola(ctx) {
 }
 
 /* --------------------------------- Lista --------------------------------- */
+const sinTildes = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+/** Todas las palabras escritas deben aparecer (en cualquier orden): «518 torres» encuentra el apto 518 de Torres. */
+const coincide = (texto) => { const p = sinTildes(texto).split(/\s+/).filter(Boolean); return (hay) => { const h = sinTildes(hay); return p.every((x) => h.includes(x)); }; };
+const textoBuscable = (c) => { const d = c.datos || {}; return [c.titulo, c.copropiedad, c.unidad, c.contrato_ref, c.sedi_numero, d.n_inmueble, dirInmueble(d.n_inmueble), d.arrendatario, d.propietario, d.ciudad].filter(Boolean).join(' '); };
+const ESTADOS_FIN = ['realizada', 'cerrada', 'cerrado', 'descartado'];
+const diasDesde = (iso, hoy) => Math.round((new Date(hoy + 'T12:00:00') - new Date(String(iso).slice(0, 10) + 'T12:00:00')) / 86400000);
+/** Vigente = no cerrado, y (si es terminación) con entrega no pasada hace más de 60 días. */
+const vigente = (c, hoy) => !c.cerrado_en && !ESTADOS_FIN.includes(c.estado) && !(c.tipo === 'terminacion' && c.datos?.fecha_entrega && diasDesde(c.datos.fecha_entrega, hoy) > 60);
+const detectadoViejo = (g, hoy) => { const ult = (g.correos || []).reduce((m, x) => (x.fecha > m ? x.fecha : m), ''); return ult && diasDesde(ult, hoy) > 60; };
 async function pintarLista(ctx) {
   const { el, supabase, empresaId, escape } = ctx;
   const nCola = await contarCola(ctx);
   if (ui.nuevo) { el.innerHTML = cabecera(ctx, nCola) + formularioNuevo(); enlazarCabecera(ctx); enlazarNuevo(ctx); return; }
   let q = supabase.from('agenda_casos').select('*').eq('empresa_id', empresaId).eq('tipo', ui.sub)
     .order('prioridad', { ascending: true }).order('fecha_limite', { ascending: true, nullsFirst: false }).limit(500);
-  if (ui.ver === 'abiertos') q = q.is('cerrado_en', null);
   const { data, error } = await q;
-  const t = ui.texto.trim().toLowerCase();
-  const filas = (data || []).filter((c) => !t || `${c.titulo} ${c.copropiedad || ''} ${c.unidad || ''} ${c.contrato_ref || ''} ${c.sedi_numero || ''}`.toLowerCase().includes(t));
   const hoy = hoyBogota();
+  const buscar = coincide(ui.texto);
+  const todas = data || [];
+  const nFinal = todas.filter((c) => !vigente(c, hoy)).length;
+  const filas = todas.filter((c) => (ui.ver === 'todos' || vigente(c, hoy)) && buscar(textoBuscable(c)));
   const { correos: todosCorreos } = await cargarCorreosEmpresa(supabase, empresaId);
-  const detectados = agruparDetectados(todosCorreos, ui.sub, data || []).filter((g) => !t || g.titulo.toLowerCase().includes(t));
+  const detectados = agruparDetectados(todosCorreos, ui.sub, data || []).filter((g) => (ui.ver === 'todos' || !detectadoViejo(g, hoy)) && buscar(`${g.titulo} ${g.cod} ${g.contrato} ${dirInmueble(g.cod)}`));
   const vencidos = filas.filter((c) => !c.cerrado_en && c.fecha_limite && c.fecha_limite < hoy).length;
   el.innerHTML = `${cabecera(ctx, nCola)}
     <div class="v-filters" style="margin-top:14px;display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
-      <label class="v-field">Ver<select id="caso-ver" class="v-input"><option value="abiertos" ${ui.ver === 'abiertos' ? 'selected' : ''}>Abiertos</option><option value="todos" ${ui.ver === 'todos' ? 'selected' : ''}>Todos</option></select></label>
-      <label class="v-field">Buscar<input id="caso-texto" class="v-input" placeholder="Copropiedad, apto, contrato…" value="${escape(ui.texto)}"></label>
+      <label class="v-field">Ver<select id="caso-ver" class="v-input"><option value="vigentes" ${ui.ver === 'vigentes' ? 'selected' : ''}>Vigentes</option><option value="todos" ${ui.ver === 'todos' ? 'selected' : ''}>Todos (con finalizados)</option></select></label>
+      <label class="v-field" style="flex:1;min-width:260px">Buscar<input id="caso-texto" class="v-input" type="search" autocomplete="off" placeholder="N° de inmueble (ej. 518), dirección, conjunto, contrato o nombre" value="${escape(ui.texto)}"></label>
+      <span class="v-muted" style="font-size:13px;padding-bottom:10px">${filas.length} mostrados${ui.ver === 'vigentes' && nFinal ? ` · ${nFinal} finalizados ocultos` : ''}</span>
     </div>
     ${error ? `<div class="v-error" role="alert" style="margin-top:12px">${escape(error.message)}</div>` : ''}
     ${ui.mensaje ? `<p class="v-note" role="status" style="margin-top:12px">${escape(ui.mensaje)}</p>` : ''}
     ${vencidos ? `<p style="margin-top:12px;color:#B3261E;font-weight:600">${vencidos} vencido(s)</p>` : ''}
     ${htmlListaDetectados(detectados, escape)}
-    ${filas.length === 0 ? `<div class="v-empty" style="margin-top:16px"><h3>Sin ${TIPOS[ui.sub].toLowerCase()} registrados</h3><p style="margin-top:8px">${detectados.length ? 'Los casos que armó el lector con los correos están arriba.' : 'Use «Nuevo caso» para agregar uno.'}</p></div>`
+    ${filas.length === 0 && ui.texto.trim() ? `<div class="v-empty" style="margin-top:16px"><h3>Sin resultados para «${escape(ui.texto.trim())}»</h3><p style="margin-top:8px">Pruebe con el N° del inmueble o parte de la dirección.${ui.ver === 'vigentes' && nFinal ? ' <button type="button" class="v-btn" id="caso-ver-todos">Buscar también en finalizados</button>' : ''}</p></div>`
+      : filas.length === 0 ? `<div class="v-empty" style="margin-top:16px"><h3>Sin ${TIPOS[ui.sub].toLowerCase()} registrados</h3><p style="margin-top:8px">${detectados.length ? 'Los casos que armó el lector con los correos están arriba.' : 'Use «Nuevo caso» para agregar uno.'}</p></div>`
       : (ui.sub === 'terminacion' || ui.sub === 'asamblea' || ui.sub === 'mantenimiento') ? panorama(ui.sub, filas, ui.f, escape, hoy)
       : `<div style="display:grid;gap:10px;margin-top:14px">${filas.map((c) => tarjeta(ctx, c, hoy)).join('')}</div>`}`;
   enlazarCabecera(ctx);
   if (ui.sub === 'terminacion' || ui.sub === 'asamblea' || ui.sub === 'mantenimiento') enlazarPanorama(el, ui.f, hoy, () => renderCasos(ctx));
   el.querySelector('#caso-ver').onchange = (e) => { ui.ver = e.target.value; renderCasos(ctx); };
   const inp = el.querySelector('#caso-texto');
-  inp.onchange = () => { ui.texto = inp.value; renderCasos(ctx); };
+  let espera;
+  inp.oninput = () => { clearTimeout(espera); espera = setTimeout(async () => { ui.texto = inp.value; await renderCasos(ctx); const n = ctx.el.querySelector('#caso-texto'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
+  const vt = el.querySelector('#caso-ver-todos'); if (vt) vt.onclick = () => { ui.ver = 'todos'; renderCasos(ctx); };
   el.querySelectorAll('[data-caso-abrir], [data-det-abrir]').forEach((b) => { b.onclick = () => { ui.abierto = b.dataset.casoAbrir || b.dataset.detAbrir; renderCasos(ctx); }; });
 }
 

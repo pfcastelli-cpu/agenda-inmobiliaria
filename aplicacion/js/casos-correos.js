@@ -83,11 +83,22 @@ export async function pintarCorreos(ctx, cabecera, enlazar) {
   }
   el.innerHTML = `${cabecera}
     <p class="v-note" style="margin-top:12px">Aquí está el historial de cada inmueble: los correos importantes que llegan y salen de solicitudes@, info@ y contabilidad@. Gemini los lee y deja solo terminaciones, entregas, reparaciones, quejas, asambleas y captaciones. Cada correo tiene una copia en Drive (con sus adjuntos) que cualquier persona de la empresa puede abrir.</p>
-    ${correos.length ? `<div style="position:sticky;top:0;z-index:15;background:#1A2C45;color:#fff;padding:10px 14px;border-radius:10px;margin-top:12px;display:flex;gap:14px;flex-wrap:wrap;align-items:center"><label style="display:flex;gap:8px;align-items:center;font-weight:700">Inmueble<select id="cor-inmueble" class="v-input" style="max-width:360px">${opciones}</select></label><span style="font-size:15px"><strong>${st.cod === '__por_asignar' ? 'Correos sin inmueble' : escape(rotuloInmueble(st.cod)) + (lista.find((i) => i.cod === st.cod)?.nombre ? ' · ' + escape(lista.find((i) => i.cod === st.cod).nombre) : '')}</strong></span></div>` : ''}
+    ${correos.length ? `<div style="position:sticky;top:0;z-index:15;background:#1A2C45;color:#fff;padding:10px 14px;border-radius:10px;margin-top:12px;display:flex;gap:14px;flex-wrap:wrap;align-items:center"><input id="cor-buscar-inm" class="v-input" type="search" autocomplete="off" placeholder="Buscar: N° (ej. 518), dirección o conjunto" style="min-width:260px;max-width:340px"><label style="display:flex;gap:8px;align-items:center;font-weight:700">Inmueble<select id="cor-inmueble" class="v-input" style="max-width:360px">${opciones}</select></label><span style="font-size:15px"><strong>${st.cod === '__por_asignar' ? 'Correos sin inmueble' : escape(rotuloInmueble(st.cod)) + (lista.find((i) => i.cod === st.cod)?.nombre ? ' · ' + escape(lista.find((i) => i.cod === st.cod).nombre) : '')}</strong></span></div>` : ''}
     ${cuerpo}`;
   enlazar();
   const sel = el.querySelector('#cor-inmueble');
   if (sel) sel.onchange = () => { st.cod = sel.value; st.contrato = ''; pintarCorreos(ctx, cabecera, enlazar); };
+  const bus = el.querySelector('#cor-buscar-inm');
+  if (bus && sel) {
+    const todas = [...sel.options].map((o) => ({ v: o.value, t: o.textContent, sel: o.selected }));
+    const sin = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    bus.oninput = () => {
+      const p = sin(bus.value).split(/\s+/).filter(Boolean);
+      const ok = todas.filter((o) => p.every((x) => sin(o.t).includes(x)));
+      sel.innerHTML = (ok.length ? ok : todas).map((o) => `<option value="${escape(o.v)}" ${o.sel && !p.length ? 'selected' : ''}>${escape(o.t)}</option>`).join('');
+      if (p.length && ok.length === 1) { st.cod = ok[0].v; st.contrato = ''; pintarCorreos(ctx, cabecera, enlazar); }
+    };
+  }
   el.querySelectorAll('[data-cor-tema]').forEach((b) => { b.onclick = () => { st.tema = b.dataset.corTema; pintarCorreos(ctx, cabecera, enlazar); }; });
   el.querySelectorAll('[data-cor-contrato]').forEach((b) => { b.onclick = () => { st.contrato = b.dataset.corContrato; pintarCorreos(ctx, cabecera, enlazar); }; });
   const host = el.querySelector('#cor-lt');
