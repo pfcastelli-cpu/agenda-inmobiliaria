@@ -85,6 +85,7 @@ const contar = (lista, fn) => lista.reduce((acc, c) => { const k = fn(c); if (k)
 /** Color solo por urgencia (y siempre con texto): rojo vencido, ámbar en 30 días o menos, azul el resto, gris lo ya realizado. */
 function urgencia(c, hoy) {
   const fc = fechaClave(c);
+  if (c._det) return { color: GRIS, texto: '' };
   if (!pendiente(c)) return { color: GRIS, texto: fc ? `hace ${Math.max(0, dias(fc, hoy))} día(s)` : '' };
   if (!fc) return { color: GRIS, texto: '' };
   const n = dias(hoy, fc);
@@ -127,8 +128,12 @@ function tarjeta(c, hoy, escape) {
     etiquetas.push(d.propietario_avisado === 'si' ? insignia('Propietario avisado', VERDE, escape) : d.propietario_avisado === 'no' ? insignia('Falta avisar al propietario', ROJO, escape) : insignia('Aviso por confirmar', GRIS, escape));
     if (d.poder) etiquetas.push(insignia(d.poder, AMBAR, escape));
   }
-  const cuando = fin ? `${diaSemana(fin)} ${fecha(fin)}${d.hora ? ', ' + escape(d.hora) : ''}` : 'Fecha por confirmar';
-  return `<button type="button" class="v-card" data-caso-abrir="${c.id}" style="text-align:left;width:100%;padding:12px 14px;border:1px solid var(--v-line);border-left:6px solid ${u.color};border-radius:10px;background:var(--v-surface,#fff);cursor:pointer">
+  const cuando = c._det && c.tipo !== 'asamblea' ? `Último correo: ${fecha(fin)}` : fin ? `${diaSemana(fin)} ${fecha(fin)}${d.hora ? ', ' + escape(d.hora) : ''}` : 'Fecha por confirmar';
+  if (c._det) { etiquetas.unshift(insignia(c._porVerificar ? 'Por verificar' : '✓ Verificado', c._porVerificar ? AMBAR : VERDE, escape)); etiquetas.push(insignia(`${c._det.correos.length} correo(s)`, GRIS, escape)); }
+  if (c._pqr) etiquetas.unshift(insignia(c._pqr, c._pqr === 'Pendiente de responder' ? ROJO : c._pqr === 'Respondida' ? VERDE : GRIS, escape));
+  if (c._det && c.tipo === 'asamblea') etiquetas.push(!fin ? insignia('Fecha por confirmar: el correo no la dice; anótela dentro', AMBAR, escape) : insignia(c._fechaOrigen === 'correo' ? 'Fecha leída del correo' : 'Fecha anotada', VERDE, escape));
+  const abrir = c._det ? `data-det-abrir="${escape(c.id)}"` : `data-caso-abrir="${c.id}"`;
+  return `<button type="button" class="v-card" ${abrir} style="text-align:left;width:100%;padding:12px 14px;border:1px solid var(--v-line);border-left:6px solid ${u.color};border-radius:10px;background:var(--v-surface,#fff);cursor:pointer">
     <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><strong>${escape(titulo)}</strong><span style="font-size:13px;font-weight:600;color:${u.color}">${cuando}${u.texto ? ` · ${escape(u.texto)}` : ''}</span></div>
     <div class="v-muted" style="font-size:13px;margin-top:3px">${(c.tipo === 'terminacion' ? [] : [ubicacionCaso(c)]).filter(Boolean).map(escape).join(' · ') || (c.tipo === 'terminacion' ? '' : 'Sin inmueble indicado')}${c.contrato_ref ? ' · ' + escape(c.contrato_ref) : ''}${d.ciudad ? ' · ' + escape(d.ciudad) : ''}</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${etiquetas.join('')}</div>
@@ -212,12 +217,15 @@ export function panorama(tipo, filas, f, escape, hoy) {
       const claves = Object.keys(porMes);
       const proximos = claves.filter((k) => k !== 'sin-fecha' && k >= mesActual).sort();
       const pasados = claves.filter((k) => k !== 'sin-fecha' && k < mesActual).sort().reverse();
-      cuerpo = [...proximos, ...pasados, ...(porMes['sin-fecha'] ? ['sin-fecha'] : [])].map((k) => {
+      const bloque = (k) => {
         const abierto = k === 'sin-fecha' || k >= mesActual;
         const col = colorMes(k);
         return `<details ${abierto ? 'open' : ''} style="margin-top:16px;border-left:8px solid ${col};background:${col}0D;border-radius:6px;padding:4px 10px 10px"><summary style="cursor:pointer;font-weight:700;font-size:17px;color:${col};text-transform:capitalize;min-height:36px">${escape(rotuloMes(k))} <span style="font-size:13px;font-weight:500;color:var(--v-muted)">(${porMes[k].length})${k < mesActual && k !== 'sin-fecha' ? ' · ya pasó' : ''}</span></summary>
           <div style="display:grid;gap:10px;margin-top:8px">${porMes[k].sort(ord).map((c) => tarjeta(c, hoy, escape)).join('')}</div></details>`;
-      }).join('');
+      };
+      const nPas = pasados.reduce((a, k) => a + porMes[k].length, 0);
+      const anteriores = pasados.length ? `<details ${proximos.length || porMes['sin-fecha'] ? '' : 'open'} style="margin-top:16px"><summary style="cursor:pointer;font-weight:700;font-size:16px;min-height:38px;color:${GRIS}">Anteriores · meses que ya pasaron (${nPas})</summary>${pasados.map(bloque).join('')}</details>` : '';
+      cuerpo = [...proximos.map(bloque), ...(porMes['sin-fecha'] ? [bloque('sin-fecha')] : []), anteriores].join('');
     }
   }
   return `${barra}${filas.length ? resumen : ''}${cuerpo}`;

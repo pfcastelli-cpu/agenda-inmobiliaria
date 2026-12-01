@@ -185,8 +185,46 @@ export function htmlListaDetectados(lista, escape) {
     }).join('')}</div></details>`).join('')}</section>`;
 }
 
-/** Fecha en que será la asamblea (la anota una persona en el caso detectado); '' si no se sabe. */
-export const fechaAsambleaDet = (g) => (g.tipo === 'asamblea' ? estadoDe(g.clave).datos?.fecha_asamblea || '' : '');
+const MES_N = { enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6, julio: 7, agosto: 8, septiembre: 9, setiembre: 9, octubre: 10, noviembre: 11, diciembre: 12 };
+const iso = (a, m, d) => `${a}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+/** Busca una fecha escrita en el texto («15 de diciembre de 2026», «15/12/2026», «2026-12-15»). Si no trae año, usa el del correo (o el siguiente si ya habría pasado). */
+export function fechaEnTexto(txt, recibido) {
+  const t = String(txt || '').toLowerCase();
+  const r = String(recibido || '').slice(0, 10); const ar = +r.slice(0, 4) || new Date().getFullYear();
+  let m = t.match(/(\d{4})-(\d{2})-(\d{2})/); if (m) return iso(m[1], +m[2], +m[3]);
+  m = t.match(/(\d{1,2})\s*(?:de\s+)?(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)(?:\s+(?:de|del)\s+(\d{4}))?/);
+  if (m) { let a = m[3] ? +m[3] : ar; let f = iso(a, MES_N[m[2]], +m[1]); if (!m[3] && r && f < r.slice(0, 8) + '01' && (Date.parse(r) - Date.parse(f)) / 86400000 > 20) f = iso(a + 1, MES_N[m[2]], +m[1]); return f; }
+  m = t.match(/(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})/); if (m && +m[2] <= 12 && +m[1] <= 31) return iso(m[3], +m[2], +m[1]);
+  return '';
+}
+/** Fecha de la asamblea: la que anotó una persona; si no, la que dice el correo (resumen o asunto). '' si no se sabe. */
+export const fechaAsambleaDet = (g) => {
+  if (g.tipo !== 'asamblea') return '';
+  const man = estadoDe(g.clave).datos?.fecha_asamblea; if (man) return man;
+  if (g._fechaCorreo === undefined) {
+    g._fechaCorreo = '';
+    for (const x of [...g.correos].reverse()) { const f = fechaEnTexto(`${x.asunto} ${x.resumen}`, x.fecha); if (f) { g._fechaCorreo = f; break; } }
+  }
+  return g._fechaCorreo;
+};
+export const origenFechaDet = (g) => (estadoDe(g.clave).datos?.fecha_asamblea ? 'anotada' : fechaAsambleaDet(g) ? 'correo' : '');
+/** Un caso detectado vestido de caso, para mostrarlo en la misma lista (y filtros) que los casos reales. */
+export function comoCaso(g, conFecha = false) {
+  const ult = String(g.ultimo || '').slice(0, 10);
+  const d = { n_inmueble: g.cod || '', ciudad: '' };
+  if (g.tipo === 'asamblea') d.fecha_asamblea = fechaAsambleaDet(g) || '';
+  if (conFecha && g.tipo === 'terminacion') d.fecha_entrega = ult;
+  if (conFecha && g.tipo === 'mantenimiento') d.inicio_obra = ult;
+  return { id: g.clave, tipo: g.tipo, titulo: g.titulo, copropiedad: g.tipo === 'asamblea' ? g.titulo.replace(/^Asamblea · /, '') : '', contrato_ref: g.contrato, estado: 'detectada', cerrado_en: null, fecha_limite: conFecha && g.tipo === 'pqr' ? ult : null, datos: d, _det: g, _porVerificar: estadoDe(g.clave).estado !== 'verificado', _fechaOrigen: origenFechaDet(g), _pqr: estadoPqrDet(g), ...(g.tipo === 'pqr' && estadoPqrDet(g) !== 'Pendiente de responder' ? { cerrado_en: ult, estado: 'respondido' } : {}) };
+}
+/** Estado de una PQR detectada: con respuesta nuestra se da por atendida; sin respuesta y de más de 30 días se da por vencida/olvidada (no por abierta). */
+export function estadoPqrDet(g, hoy = new Date().toISOString().slice(0, 10)) {
+  if (g.tipo !== 'pqr') return '';
+  if (g.correos.some((x) => x.direccion === 'saliente')) return 'Respondida';
+  const dias = Math.round((Date.parse(hoy) - Date.parse(String(g.ultimo).slice(0, 10))) / 86400000);
+  return dias > 30 ? 'Sin respuesta registrada (más de 30 días)' : 'Pendiente de responder';
+}
+export const visibleDet = (g) => estadoDe(g.clave).estado !== 'descartado';
 
 /** Agrupa por mes: las asambleas por la fecha en que serán; lo demás por el último correo (el más reciente primero). */
 function porMes(lista) {

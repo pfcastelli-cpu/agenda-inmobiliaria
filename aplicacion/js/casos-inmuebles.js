@@ -3,12 +3,12 @@
 // agenda_sedi_cola (trigger), y el asistente de Chrome la ejecuta (docs/SINCRONIZAR-SEDI-CHROME.md).
 // Sin datos personales de clientes: se guarda contrato, copropiedad y unidad; los nombres se quedan en Sedi.
 
-import { panorama, enlazarPanorama, filtrosIniciales } from './casos-panorama.js';
+import { panorama, enlazarPanorama, filtrosIniciales, fechaClave, claveMes, rotuloMes } from './casos-panorama.js';
 import { cargarComunicaciones, montarPanel, nuevoEstado } from './casos-comunicaciones.js';
 
 import { cargarEventos, montarLineaTiempo, eventoDeCorreo, FAMILIA } from './casos-linea-tiempo.js';
 const escapeAttr = (t) => String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-import { cargarCorreosEmpresa, agruparDetectados, htmlListaDetectados, fechaAsambleaDet, htmlDetalleDetectado, enlazarDetalleDetectado, fichaHtml } from './casos-detectados.js';
+import { cargarCorreosEmpresa, agruparDetectados, comoCaso, estadoPqrDet, visibleDet, fechaAsambleaDet, htmlDetalleDetectado, enlazarDetalleDetectado, fichaHtml } from './casos-detectados.js';
 import { pintarCorreos, pintarPendientesSedi, contarCorreosPendientesSedi, reiniciarCorreos } from './casos-correos.js';
 import { cargarAjustes, htmlAjustes, enlazarAjustes, pedirOpinion, htmlOpinion } from './casos-ia.js';
 import { htmlQueSigue, htmlClasificacion, leerClasificacion, bloqueoDeEstado } from './casos-mantenimiento.js';
@@ -19,7 +19,7 @@ import { htmlFormSeguimiento, leerFormSeguimiento, guardarSeguimiento } from './
 const ltSt = { caso: null, filtro: 'todo', pruebas: false, busca: '', abierto: null }; // estado de la línea de tiempo
 let comSt ={ caso: null, st: nuevoEstado() }; // borrador de comunicación abierto (por caso)
 
-const TIPOS = { terminacion: 'Terminaciones', mantenimiento: 'Mantenimientos', pqr: 'PQRs', asamblea: 'Asambleas' };
+const TIPOS = { terminacion: 'Terminaciones', mantenimiento: 'Reparaciones locativas', pqr: 'PQRs', asamblea: 'Asambleas' };
 const UNO = { terminacion: 'terminación', mantenimiento: 'mantenimiento', pqr: 'PQR', asamblea: 'asamblea' };
 const ESTADOS = {
   terminacion: { inicial: 'Inicial', aviso_recibido: 'Aviso recibido', propuesta_enviada: 'Propuesta enviada', entrega_programada: 'Entrega programada', entregado_sin_acta: 'Entregado, falta acta', cerrado: 'Cerrado', descartado: 'Descartado' },
@@ -104,7 +104,7 @@ const ESTADOS_FIN = ['realizada', 'cerrada', 'cerrado', 'descartado'];
 const diasDesde = (iso, hoy) => Math.round((new Date(hoy + 'T12:00:00') - new Date(String(iso).slice(0, 10) + 'T12:00:00')) / 86400000);
 /** Vigente = no cerrado, y (si es terminación) con entrega no pasada hace más de 60 días. */
 const vigente = (c, hoy) => !c.cerrado_en && !ESTADOS_FIN.includes(c.estado) && !(c.tipo === 'asamblea' && c.datos?.fecha_asamblea && c.datos.fecha_asamblea < hoy) && !(c.tipo === 'terminacion' && c.datos?.fecha_entrega && diasDesde(c.datos.fecha_entrega, hoy) > 60);
-const detectadoViejo = (g, hoy) => { if (g.tipo === 'asamblea' && fechaAsambleaDet(g)) return fechaAsambleaDet(g) < hoy;  const ult = (g.correos || []).reduce((m, x) => (x.fecha > m ? x.fecha : m), ''); return ult && diasDesde(ult, hoy) > 60; };
+const detectadoViejo = (g, hoy) => { if (g.tipo === 'pqr') return estadoPqrDet(g, hoy) !== 'Pendiente de responder'; if (g.tipo === 'asamblea' && fechaAsambleaDet(g)) return fechaAsambleaDet(g) < hoy;  const ult = (g.correos || []).reduce((m, x) => (x.fecha > m ? x.fecha : m), ''); return ult && diasDesde(ult, hoy) > 60; };
 async function pintarLista(ctx) {
   const { el, supabase, empresaId, escape } = ctx;
   const nCola = await contarCola(ctx);
@@ -125,22 +125,23 @@ async function pintarLista(ctx) {
   const buscar = coincide(ui.texto);
   const todas = data || [];
   const nFinal = todas.filter((c) => !vigente(c, hoy)).length;
-  const filas = todas.filter((c) => (ui.ver === 'todos' || vigente(c, hoy)) && buscar(textoBuscable(c)));
   const { correos: todosCorreos } = await cargarCorreosEmpresa(supabase, empresaId);
-  const detectados = agruparDetectados(todosCorreos, ui.sub, data || []).filter((g) => (ui.ver === 'todos' || !detectadoViejo(g, hoy)) && buscar(`${g.titulo} ${g.cod} ${g.contrato} ${dirInmueble(g.cod)}`));
-  const vencidos = filas.filter((c) => !c.cerrado_en && c.fecha_limite && c.fecha_limite < hoy).length;
+  const hist = ui.ver === 'historial';
+  const detectados = agruparDetectados(todosCorreos, ui.sub, data || []).filter((g) => visibleDet(g) && (ui.ver === 'todos' || (hist ? detectadoViejo(g, hoy) : !detectadoViejo(g, hoy))) && buscar(`${g.titulo} ${g.cod} ${g.contrato} ${dirInmueble(g.cod)}`));
+  const filas = [...todas.filter((c) => (ui.ver === 'todos' || (hist ? !vigente(c, hoy) : vigente(c, hoy))) && buscar(textoBuscable(c))), ...detectados.map((g) => comoCaso(g, hist || detectadoViejo(g, hoy)))];
+  const vencidos = filas.filter((c) => !c._det && !c.cerrado_en && c.fecha_limite && c.fecha_limite < hoy).length;
   el.innerHTML = `${cabecera(ctx, nCola)}
     <div class="v-filters" style="margin-top:14px;display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
-      <label class="v-field">Ver<select id="caso-ver" class="v-input"><option value="vigentes" ${ui.ver === 'vigentes' ? 'selected' : ''}>Vigentes</option><option value="todos" ${ui.ver === 'todos' ? 'selected' : ''}>Todos (con finalizados)</option></select></label>
+      <label class="v-field">Ver<select id="caso-ver" class="v-input"><option value="vigentes" ${ui.ver === 'vigentes' ? 'selected' : ''}>Vigentes</option><option value="todos" ${ui.ver === 'todos' ? 'selected' : ''}>Todos (con finalizados)</option><option value="historial" ${ui.ver === 'historial' ? 'selected' : ''}>Anteriores / informe mes a mes</option></select></label>
       <label class="v-field" style="flex:1;min-width:260px">Buscar<input id="caso-texto" class="v-input" type="search" autocomplete="off" placeholder="N° de inmueble (ej. 518), dirección, conjunto, contrato o nombre" value="${escape(ui.texto)}"></label>
       <span class="v-muted" style="font-size:13px;padding-bottom:10px">${filas.length} mostrados${ui.ver === 'vigentes' && nFinal ? ` · ${nFinal} finalizados ocultos` : ''}</span>
     </div>
     ${error ? `<div class="v-error" role="alert" style="margin-top:12px">${escape(error.message)}</div>` : ''}
     ${ui.mensaje ? `<p class="v-note" role="status" style="margin-top:12px">${escape(ui.mensaje)}</p>` : ''}
     ${vencidos ? `<p style="margin-top:12px;color:#B3261E;font-weight:600">${vencidos} vencido(s)</p>` : ''}
-    ${htmlListaDetectados(detectados, escape)}
+    ${hist ? informeMensual(filas, escape) : ''}
     ${filas.length === 0 && ui.texto.trim() ? `<div class="v-empty" style="margin-top:16px"><h3>Sin resultados para «${escape(ui.texto.trim())}»</h3><p style="margin-top:8px">Pruebe con el N° del inmueble o parte de la dirección.${ui.ver === 'vigentes' && nFinal ? ' <button type="button" class="v-btn" id="caso-ver-todos">Buscar también en finalizados</button>' : ''}</p></div>`
-      : filas.length === 0 ? `<div class="v-empty" style="margin-top:16px"><h3>Sin ${TIPOS[ui.sub].toLowerCase()} registrados</h3><p style="margin-top:8px">${detectados.length ? 'Los casos que armó el lector con los correos están arriba.' : 'Use «Nuevo caso» para agregar uno.'}</p></div>`
+      : filas.length === 0 ? `<div class="v-empty" style="margin-top:16px"><h3>Sin ${TIPOS[ui.sub].toLowerCase()} registrados</h3><p style="margin-top:8px">Use «Nuevo caso» para agregar uno.</p></div>`
       : (ui.sub === 'terminacion' || ui.sub === 'asamblea' || ui.sub === 'mantenimiento' || ui.sub === 'pqr') ? panorama(ui.sub, filas, ui.f, escape, hoy)
       : `<div style="display:grid;gap:10px;margin-top:14px">${filas.map((c) => tarjeta(ctx, c, hoy)).join('')}</div>`}`;
   enlazarCabecera(ctx);
@@ -151,6 +152,15 @@ async function pintarLista(ctx) {
   inp.oninput = () => { clearTimeout(espera); espera = setTimeout(async () => { ui.texto = inp.value; await renderCasos(ctx); const n = ctx.el.querySelector('#caso-texto'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
   const vt = el.querySelector('#caso-ver-todos'); if (vt) vt.onclick = () => { ui.ver = 'todos'; renderCasos(ctx); };
   el.querySelectorAll('[data-caso-abrir], [data-det-abrir]').forEach((b) => { b.onclick = () => { ui.abierto = b.dataset.casoAbrir || b.dataset.detAbrir; renderCasos(ctx); }; });
+}
+
+/** Informe mes a mes de lo ya pasado o finalizado: cuántos casos hubo y cuántos quedaron cerrados. */
+function informeMensual(filas, escape) {
+  const m = {};
+  filas.forEach((c) => { const k = claveMes(fechaClave(c)); const r = (m[k] ||= { total: 0, cerrados: 0, porVerificar: 0 }); r.total++; if (c.cerrado_en || ESTADOS_FIN.includes(c.estado)) r.cerrados++; if (c._det) r.porVerificar++; });
+  const ks = Object.keys(m).sort().reverse();
+  if (!ks.length) return '';
+  return `<section aria-label="Informe mes a mes" style="margin-top:14px"><h3 style="margin:0">Informe mes a mes · ${escape(TIPOS[ui.sub].toLowerCase())}</h3><div style="overflow-x:auto"><table style="border-collapse:collapse;margin-top:6px;min-width:340px"><thead><tr><th style="text-align:left;padding:6px 12px">Mes</th><th style="padding:6px 12px">Recibidos</th><th style="padding:6px 12px">Cerrados</th><th style="padding:6px 12px">Sin cerrar</th><th style="padding:6px 12px">Por verificar</th></tr></thead><tbody>${ks.map((k) => `<tr style="border-top:1px solid var(--v-line)"><td style="padding:6px 12px;text-transform:capitalize">${escape(rotuloMes(k))}</td><td style="text-align:center">${m[k].total}</td><td style="text-align:center">${m[k].cerrados}</td><td style="text-align:center">${m[k].total - m[k].cerrados}</td><td style="text-align:center">${m[k].porVerificar}</td></tr>`).join('')}</tbody></table></div></section>`;
 }
 
 function insigniaSedi(c, escape) {
@@ -327,6 +337,7 @@ async function pintarDetalle(ctx) {
       ${abierto ? `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:14px">
         <label class="v-field">Estado<select id="caso-estado" class="v-input">${Object.entries(ESTADOS[c.tipo]).map(([k, t]) => `<option value="${k}" ${c.estado === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <button type="button" class="v-btn v-primary" id="caso-guardar-estado">Guardar</button></div>
+        ${['mantenimiento', 'pqr'].includes(c.tipo) ? `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:10px"><span class="v-muted" style="font-size:13px">¿Quedó en el lugar equivocado? Una reparación locativa no es una PQR.</span><button type="button" class="v-btn" id="caso-mover">Mover a ${c.tipo === 'pqr' ? 'Reparaciones locativas' : 'PQRs'}</button></div>` : ''}
         ${c.tipo === 'mantenimiento' ? htmlClasificacion(d, escape) : ''}
         ${c.tipo === 'terminacion' ? `<details style="margin-top:12px"><summary style="cursor:pointer;font-weight:700">Cierre manual (solo si no hay acta para subir)</summary><div id="caso-cierre" style="margin-top:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px">
           ${htmlCierre(d, clasificarTerminacion(d), escape)}</div></details>` : ''}` : `<p class="v-note">Caso cerrado el ${escape(String(c.cerrado_en).slice(0, 10))}.</p>`}
@@ -360,6 +371,14 @@ async function pintarDetalle(ctx) {
   const $ = (i) => el.querySelector('#' + i);
   const mostrarError = (m) => { const e = $('caso-error'); e.hidden = false; e.textContent = m; };
   $('caso-volver').onclick = () => { ui.abierto = null; renderCasos(ctx); };
+  const mover = el.querySelector('#caso-mover');
+  if (mover) mover.onclick = async () => {
+    const nuevo = c.tipo === 'pqr' ? 'mantenimiento' : 'pqr';
+    if (!confirm(`¿Mover este caso a ${TIPOS[nuevo]}?`)) return;
+    const { error: e } = await ctx.supabase.from('agenda_casos').update({ tipo: nuevo, estado: ESTADO_INICIAL[nuevo] }).eq('id', c.id);
+    if (e) return mostrarError(e.message);
+    ui.sub = nuevo; ui.abierto = null; ui.f = filtrosIniciales(); renderCasos(ctx);
+  };
   if (abierto) $('caso-guardar-estado').onclick = async () => {
     const estado = $('caso-estado').value;
     const cambios = { estado };
