@@ -137,6 +137,7 @@ function tarjeta(c, hoy, escape) {
   return `<button type="button" class="v-card" ${abrir} style="text-align:left;width:100%;padding:12px 14px;border:1px solid var(--v-line);border-left:6px solid ${u.color};border-radius:10px;background:var(--v-surface,#fff);cursor:pointer">
     <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><strong>${escape(titulo)}</strong><span style="font-size:13px;font-weight:600;color:${u.color}">${cuando}${u.texto ? ` · ${escape(u.texto)}` : ''}</span></div>
     <div class="v-muted" style="font-size:13px;margin-top:3px">${(c.tipo === 'terminacion' ? [] : [ubicacionCaso(c)]).filter(Boolean).map(escape).join(' · ') || (c.tipo === 'terminacion' ? '' : 'Sin inmueble indicado')}${c.contrato_ref ? ' · ' + escape(c.contrato_ref) : ''}${d.ciudad ? ' · ' + escape(d.ciudad) : ''}</div>
+    ${(() => { const n = c._det ? c._det.correos.length : (Array.isArray(d.correos_origen) ? d.correos_origen.length : 0); return n ? `<div class="v-muted" style="font-size:12px;margin-top:6px">✉ Origen: ${n === 1 ? '1 solo correo' : n + ' correos leídos'}</div>` : ''; })()}
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${etiquetas.join('')}</div>
     ${d.nota ? `<div style="font-size:13px;margin-top:8px">${escape(d.nota)}</div>` : ''}
   </button>`;

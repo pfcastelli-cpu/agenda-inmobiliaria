@@ -167,6 +167,51 @@ export function fichaHtml(titulo, sello, filas, escape) {
     <table><tbody>${filas.filter(([, v]) => v !== '' && v != null).map(([k, v]) => `<tr><th scope="row">${escape(k)}</th><td>${v}</td></tr>`).join('')}</tbody></table></section>`;
 }
 
+
+/* ------------------------------ Procedencia ------------------------------ */
+/** «3 correos de 2 buzones» / «1 solo correo»: de cuántos correos salió la información de un caso. */
+export function textoCorreos(cs) {
+  const n = (cs || []).length;
+  if (!n) return 'Sin correos ligados';
+  const bz = [...new Set(cs.map((x) => x.buzon).filter(Boolean))];
+  return (n === 1 ? '1 solo correo' : `${n} correos`) + (bz.length ? ` · buzón${bz.length === 1 ? '' : 'es'} ${bz.join(', ')}` : '');
+}
+const unCorreo = (x, escape) => `${escape(fecha(x.fecha))} · ${x.direccion === 'entrante' ? 'recibido de' : 'enviado a'} ${escape(clip(x.direccion === 'entrante' ? x.de : x.para, 45))} · «${escape(clip(x.asunto, 70))}»${x.buzon ? ' · buzón ' + escape(x.buzon) : ''}`;
+/** Bloque «De dónde salió»: cuántos correos leyó el sistema y qué dato salió de cuál. filas = [[rótulo del dato, valor (texto) o '', correo o texto de origen]]. */
+export function htmlProcedencia(correos, filas, escape) {
+  estilos();
+  const cs = correos || [];
+  const uno = cs.length === 1;
+  const resumen = !cs.length ? 'No hay correos ligados a este caso (se creó o se anotó a mano, o viene de Sedi).'
+    : `El sistema leyó <strong>${cs.length} correo${uno ? '' : 's'}</strong>. ${uno ? 'Toda la información sale de ese único correo.' : 'La información sale de varios correos leídos al tiempo.'}`;
+  const datos = (filas || []).filter(([, , o]) => o);
+  const tDatos = datos.length ? `<div class="dt-wrap"><table class="dt-tabla"><thead><tr><th>Dato</th><th>Salió de</th></tr></thead><tbody>${datos.map(([k, v, o]) => `<tr><td><strong>${escape(k)}</strong>${v ? '<br>' + escape(v) : ''}</td><td>${typeof o === 'string' ? escape(o) : unCorreo(o, escape)}</td></tr>`).join('')}</tbody></table></div>` : '';
+  const tCorreos = cs.length ? `<div class="dt-wrap"><table class="dt-tabla"><thead><tr><th>Fecha</th><th>Sentido</th><th>Quién</th><th>Buzón</th><th>Asunto</th><th>Correo</th></tr></thead><tbody>${[...cs].sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))).map((x) => `<tr><td>${escape(fechaHora(x.fecha))}</td><td>${x.direccion === 'entrante' ? '📥 Recibido' : '📤 Enviado'}</td><td>${escape(clip(x.direccion === 'entrante' ? x.de : x.para, 40))}</td><td>${escape(x.buzon || '')}</td><td>${escape(clip(x.asunto, 90))}</td><td>${x.enlace_drive ? `<a href="${escape(x.enlace_drive)}" target="_blank" rel="noopener noreferrer">Abrir</a>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '';
+  return `<section class="dt-hitos" aria-label="De dónde salió la información"><h3 style="background:#586780">De dónde salió la información</h3><div style="padding:10px 14px"><p style="margin:0 0 6px">${resumen}</p>${tDatos}${tCorreos}</div></section>`;
+}
+const ROT_ORIGEN = { fecha_aviso: 'Fecha del aviso', solicitante: 'Quién avisó', fecha_entrega: 'Fecha de entrega', plazo: 'Plazo de 21 días', clase: 'Clase (queja o petición)' };
+/** Correos que originaron un caso real: los ids guardados en datos.correos_origen; si no los tiene, los del mismo inmueble y tema. */
+export async function cargarProcedenciaCaso(supabase, caso) {
+  const d = caso.datos || {};
+  const ids = Array.isArray(d.correos_origen) ? d.correos_origen : [];
+  let cs = [];
+  if (ids.length) {
+    const r = await supabase.from('agenda_inmueble_correos').select('*').in('id', ids).order('fecha', { ascending: true });
+    cs = r.data || [];
+  } else if (d.n_inmueble) {
+    const r = await supabase.from('agenda_inmueble_correos').select('*').eq('inmueble_cod', String(d.n_inmueble)).eq('estado', 'activo').order('fecha', { ascending: true }).limit(100);
+    cs = (r.data || []).filter((x) => FAMILIA[x.categoria] === caso.tipo && (!caso.contrato_ref || !x.contrato_ref || x.contrato_ref === caso.contrato_ref));
+  }
+  const od = d.origen_datos || {};
+  const filas = Object.entries(od).map(([campo, ref]) => {
+    const val = d[campo] && /^\d{4}-\d{2}-\d{2}$/.test(String(d[campo])) ? fecha(d[campo]) : (d[campo] || '');
+    if (ref === 'contrato') return [ROT_ORIGEN[campo] || campo, String(val), 'Fecha de vencimiento del contrato (datos del arrendatario en Sedi)'];
+    const x = cs.find((c) => String(c.id) === String(ref));
+    return [ROT_ORIGEN[campo] || campo, String(val), x || ''];
+  });
+  return { correos: cs, filas };
+}
+
 /* ------------------------------ Lista (tarjetas) ------------------------------ */
 export function htmlListaDetectados(lista, escape) {
   estilos();
@@ -181,9 +226,19 @@ export function htmlListaDetectados(lista, escape) {
       const falta = faltantes(g);
       return `<button type="button" class="dt-tarj" data-det-abrir="${escape(g.clave)}"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><strong>${escape(g.titulo)}</strong><span class="dt-sello ${ok ? 'ok' : ''}">${ok ? '✓ Verificado' : 'Por verificar'}</span></div>
         ${falta.length ? `<div style="font-size:13px;margin-top:3px;color:#8F5500">Falta: ${escape(falta.join(' · '))}</div>` : ''}
-        <div class="v-muted" style="font-size:13px;margin-top:3px">${g.correos.length} correo${g.correos.length === 1 ? '' : 's'} · del ${escape(fecha(g.primero))} al ${escape(fecha(g.ultimo))}</div>
+        <div class="v-muted" style="font-size:13px;margin-top:3px">${escape(textoCorreos(g.correos))} · del ${escape(fecha(g.primero))} al ${escape(fecha(g.ultimo))}</div>
         <div class="dt-chips">${hitosEfectivos(g).map((h) => `<span class="dt-chip ${h.ok ? '' : 'no'}">${h.ok ? '✓' : h.no ? '✗' : '—'} ${escape(h.rotulo)}${h.correo ? ': ' + escape(fecha(h.correo.fecha)) : (h.manual ? ': ' + escape(h.manual) : '')}</span>`).join('')}</div></button>`;
     }).join('')}</div></details>`).join('')}</section>`;
+}
+
+
+/** Detectados SIN inmueble identificado: no entran a la lista principal; van a un bloque cerrado para clasificarlos cuando se pueda. */
+export function htmlPorClasificar(lista, escape) {
+  estilos();
+  const v = lista.filter((g) => estadoDe(g.clave).estado !== 'descartado');
+  if (!v.length) return '';
+  return `<details aria-label="Por clasificar" style="margin-top:16px;border:1px dashed #c9d3df;border-radius:10px;padding:6px 12px"><summary style="cursor:pointer;font-weight:700;min-height:34px">Por clasificar (${v.length}) <span style="font-size:13px;font-weight:500;color:#586780">· correos que no dicen de qué inmueble son</span></summary>
+    <div style="display:grid;gap:8px;margin:8px 0">${v.map((g) => `<button type="button" class="dt-tarj" data-det-abrir="${escape(g.clave)}"><strong>${escape(g.titulo)}</strong><div class="v-muted" style="font-size:13px;margin-top:3px">${escape(textoCorreos(g.correos))} · último ${escape(fecha(g.ultimo))}</div></button>`).join('')}</div></details>`;
 }
 
 const MES_N = { enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6, julio: 7, agosto: 8, septiembre: 9, setiembre: 9, octubre: 10, noviembre: 11, diciembre: 12 };
@@ -265,12 +320,13 @@ export function htmlDetalleDetectado(g, escape) {
   const filasHitos = hef.map((h) => `<div class="dt-hito"><span class="dt-ic" aria-hidden="true">${h.ok ? '✅' : h.no ? '🚫' : '⬜'}</span>
       <div><strong>${escape(h.rotulo)}</strong>${h.correo ? `<small>${escape(fechaHora(h.correo.fecha))} · ${h.correo.direccion === 'entrante' ? 'Recibido de' : 'Enviado a'} ${escape(clip(h.correo.direccion === 'entrante' ? h.correo.de : h.correo.para, 50))}</small><small>${escape(clip(h.correo.resumen, 220))}</small>` : (h.manual ? `<small>${escape(h.manual)} · ${escape(h.nota || 'anotado por una persona')}</small>` : '<small class="dt-falta">No aparece en los correos leídos.</small>')}</div>
       <div>${h.correo && h.correo.enlace_drive ? `<a class="dt-btn" href="${escape(h.correo.enlace_drive)}" target="_blank" rel="noopener noreferrer">Abrir correo</a>` : ''}</div></div>`).join('');
-  const tabla = `<div class="dt-wrap"><table class="dt-tabla"><thead><tr><th>Fecha</th><th>Sentido</th><th>Quién</th><th>Qué dice</th><th>Correo</th></tr></thead><tbody>${[...g.correos].reverse().map((x) => `<tr><td>${escape(fechaHora(x.fecha))}</td><td>${x.direccion === 'entrante' ? '📥 Recibido' : '📤 Enviado'}</td><td>${escape(clip(x.direccion === 'entrante' ? x.de : x.para, 40))}</td><td>${escape(clip(x.resumen, 200))}</td><td>${x.enlace_drive ? `<a href="${escape(x.enlace_drive)}" target="_blank" rel="noopener noreferrer">Abrir</a>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+  const tabla = `<div class="dt-wrap"><table class="dt-tabla"><thead><tr><th>Fecha</th><th>Sentido</th><th>Quién</th><th>Buzón</th><th>Asunto</th><th>Qué dice</th><th>Correo</th></tr></thead><tbody>${[...g.correos].reverse().map((x) => `<tr><td>${escape(fechaHora(x.fecha))}</td><td>${x.direccion === 'entrante' ? '📥 Recibido' : '📤 Enviado'}</td><td>${escape(clip(x.direccion === 'entrante' ? x.de : x.para, 40))}</td><td>${escape(x.buzon || '')}</td><td>${escape(clip(x.asunto, 80))}</td><td>${escape(clip(x.resumen, 200))}</td><td>${x.enlace_drive ? `<a href="${escape(x.enlace_drive)}" target="_blank" rel="noopener noreferrer">Abrir</a>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
   const hoyD = new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10);
   const balon = htmlBalon(balonDetectado(g, hoyD, estadoPqrDet(g, hoyD)), escape, { recordatorio: d.recordatorio || '', plazo: d.plazo || '', hoy: hoyD });
   return `${balon}${f}${que}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="dt-btn" data-det-ok>✓ Está bien, verificado</button><button type="button" class="dt-btn sec" data-det-no>No es un caso, quitar</button>${ok ? '<button type="button" class="dt-btn sec" data-det-deshacer>Volver a «por verificar»</button>' : ''}</div>
     <p id="det-error" class="v-error" role="alert" hidden></p>
+    ${htmlProcedencia(g.correos, hef.map((h) => [h.rotulo, '', h.correo]), escape)}
     <section class="dt-hitos" aria-label="Qué pasó y cuándo"><h3>Qué pasó y cuándo</h3>${filasHitos}</section>
     ${completar}
     <section class="dt-hitos" aria-label="Todos los correos"><h3 style="background:#1A2C45">Todos los correos</h3><div style="padding:6px 8px">${tabla}</div></section>

@@ -46,6 +46,14 @@ export const PLANTILLAS = {
       { id: 'cierre', titulo: 'Cómo continuar', texto: 'Respóndanos con una sola cosa: si le interesa explorar el acuerdo anticipado o prefiere seguir con el contrato según lo previsto. Con gusto lo atendemos, y puede llamarnos si lo prefiere.' },
     ],
   },
+  // Respuesta libre a quien escribió en un caso (cualquier tipo). La redacta la IA (redactar-respuesta-caso) y una persona la corrige y la envía.
+  otra: {
+    boton: 'Respuesta redactada con IA',
+    ayuda: 'Respuesta a lo que escribió el arrendatario o el propietario.',
+    destinatario: 'arrendatario',
+    asunto: '',
+    secciones: [],
+  },
   aviso_propietario: {
     boton: 'Aviso al propietario',
     ayuda: 'Carta amable al propietario: le pide autorizar que promocionemos el inmueble desde ahora para que no quede sin ingreso. Redactada con tono cercano (mercadeo); la decisión sobre cualquier indemnización es del propietario. No incluye datos del arrendatario.',

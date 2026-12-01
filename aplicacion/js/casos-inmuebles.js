@@ -9,7 +9,7 @@ import { cargarComunicaciones, montarPanel, nuevoEstado } from './casos-comunica
 import { cargarEventos, montarLineaTiempo, eventoDeCorreo, FAMILIA } from './casos-linea-tiempo.js';
 const escapeAttr = (t) => String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 import { balonCaso, htmlBalon, enlazarBalon } from './casos-balon.js';
-import { cargarCorreosEmpresa, agruparDetectados, comoCaso, estadoPqrDet, visibleDet, fechaAsambleaDet, htmlDetalleDetectado, enlazarDetalleDetectado, fichaHtml } from './casos-detectados.js';
+import { cargarCorreosEmpresa, agruparDetectados, comoCaso, estadoPqrDet, visibleDet, fechaAsambleaDet, htmlDetalleDetectado, enlazarDetalleDetectado, fichaHtml, htmlPorClasificar, htmlProcedencia, cargarProcedenciaCaso, textoCorreos } from './casos-detectados.js';
 import { pintarCorreos, pintarPendientesSedi, contarCorreosPendientesSedi, reiniciarCorreos } from './casos-correos.js';
 import { cargarAjustes, htmlAjustes, enlazarAjustes, pedirOpinion, htmlOpinion } from './casos-ia.js';
 import { htmlQueSigue, htmlClasificacion, leerClasificacion, bloqueoDeEstado } from './casos-mantenimiento.js';
@@ -128,7 +128,9 @@ async function pintarLista(ctx) {
   const nFinal = todas.filter((c) => !vigente(c, hoy)).length;
   const { correos: todosCorreos } = await cargarCorreosEmpresa(supabase, empresaId);
   const hist = ui.ver === 'historial';
-  const detectados = agruparDetectados(todosCorreos, ui.sub, data || []).filter((g) => visibleDet(g) && (ui.ver === 'todos' || (hist ? detectadoViejo(g, hoy) : !detectadoViejo(g, hoy))) && buscar(`${g.titulo} ${g.cod} ${g.contrato} ${dirInmueble(g.cod)}`));
+  const detectadosTodos = agruparDetectados(todosCorreos, ui.sub, data || []).filter((g) => visibleDet(g) && (ui.ver === 'todos' || (hist ? detectadoViejo(g, hoy) : !detectadoViejo(g, hoy))) && buscar(`${g.titulo} ${g.cod} ${g.contrato} ${dirInmueble(g.cod)}`));
+  const detectados = detectadosTodos.filter((g) => g.cod); // sin inmueble identificado -> bloque «Por clasificar»
+  const porClasificar = detectadosTodos.filter((g) => !g.cod);
   const filas = [...todas.filter((c) => (ui.ver === 'todos' || (hist ? !vigente(c, hoy) : vigente(c, hoy))) && buscar(textoBuscable(c))), ...detectados.map((g) => comoCaso(g, hist || detectadoViejo(g, hoy)))];
   const vencidos = filas.filter((c) => !c._det && !c.cerrado_en && c.fecha_limite && c.fecha_limite < hoy).length;
   el.innerHTML = `${cabecera(ctx, nCola)}
@@ -144,7 +146,8 @@ async function pintarLista(ctx) {
     ${filas.length === 0 && ui.texto.trim() ? `<div class="v-empty" style="margin-top:16px"><h3>Sin resultados para «${escape(ui.texto.trim())}»</h3><p style="margin-top:8px">Pruebe con el N° del inmueble o parte de la dirección.${ui.ver === 'vigentes' && nFinal ? ' <button type="button" class="v-btn" id="caso-ver-todos">Buscar también en finalizados</button>' : ''}</p></div>`
       : filas.length === 0 ? `<div class="v-empty" style="margin-top:16px"><h3>Sin ${TIPOS[ui.sub].toLowerCase()} registrados</h3><p style="margin-top:8px">Use «Nuevo caso» para agregar uno.</p></div>`
       : (ui.sub === 'terminacion' || ui.sub === 'asamblea' || ui.sub === 'mantenimiento' || ui.sub === 'pqr') ? panorama(ui.sub, filas, ui.f, escape, hoy)
-      : `<div style="display:grid;gap:10px;margin-top:14px">${filas.map((c) => tarjeta(ctx, c, hoy)).join('')}</div>`}`;
+      : `<div style="display:grid;gap:10px;margin-top:14px">${filas.map((c) => tarjeta(ctx, c, hoy)).join('')}</div>`}
+    ${htmlPorClasificar(porClasificar, escape)}`;
   enlazarCabecera(ctx);
   if (['terminacion', 'asamblea', 'mantenimiento', 'pqr'].includes(ui.sub)) enlazarPanorama(el, ui.f, hoy, () => renderCasos(ctx));
   el.querySelector('#caso-ver').onchange = (e) => { ui.ver = e.target.value; renderCasos(ctx); };
@@ -284,7 +287,7 @@ const ROTULOS_DATOS = { ciudad: 'Ciudad', n_inmueble: 'N° de inmueble', fecha_a
 const esFecha = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v));
 function fichaCaso(c, d, escape) {
   const val = (v) => (v === '' || v == null ? '' : esFecha(v) ? escape(fechaCorta(v)) : escape(String(v)));
-  const vistas = new Set(['ciudad', 'n_inmueble', 'fecha_aviso', 'fecha_entrega', 'fecha_vencimiento', 'arrendatario', 'propietario']);
+  const vistas = new Set(['correos_origen', 'origen_datos', 'ciudad', 'n_inmueble', 'fecha_aviso', 'fecha_entrega', 'fecha_vencimiento', 'arrendatario', 'propietario']);
   const clas = c.tipo === 'terminacion' ? clasificarTerminacion(d) : null;
   const filas = [
     ['Tipo de caso', escape((UNO[c.tipo] || c.tipo).replace(/^./, (m) => m.toUpperCase()))],
@@ -333,6 +336,7 @@ async function pintarDetalle(ctx) {
     ${htmlBalon(balonCaso(c), escape, { recordatorio: d.recordatorio || '', plazo: c.fecha_limite || '', hoy })}
     ${c.tipo === 'mantenimiento' ? htmlQueSigue(c, escape) : ''}
     ${fichaCaso(c, d, escape)}
+    <div id="caso-procedencia"></div>
     ${c.tipo === 'terminacion' ? htmlPanelActa(c, d, actas, clasificarTerminacion(d).clave, escape) : ''}
     <div class="v-card" style="margin-top:10px;padding:16px;border:1px solid var(--v-line);border-radius:12px">
       ${c.descripcion ? `<p style="margin:0 0 8px">${escape(c.descripcion)}</p>` : ''}
@@ -347,7 +351,7 @@ async function pintarDetalle(ctx) {
       <div id="caso-error" class="v-error" role="alert" hidden></div>
     </div>
     <div id="caso-linea"></div>
-    ${c.tipo === 'terminacion' ? '<details class="v-card" style="margin-top:12px;border:1px solid var(--v-line);border-radius:12px;padding:12px 16px"><summary style="cursor:pointer;font-weight:700;font-size:16px">✉ Cartas que enviamos desde la plataforma (entrega a tiempo, contrato prorrogado, aviso al propietario)</summary><p class="v-muted" style="margin:8px 0 0">Los correos que ya se enviaron o recibieron por solicitudes@, info@ o contabilidad@ están arriba, en la línea del tiempo. Esto es solo para redactar y enviar una carta nueva desde aquí.</p><div id="caso-comunicaciones"></div></details>' : ''}
+    ${['terminacion', 'mantenimiento', 'pqr'].includes(c.tipo) ? `<details class="v-card" open style="margin-top:12px;border:1px solid var(--v-line);border-radius:12px;padding:12px 16px"><summary style="cursor:pointer;font-weight:700;font-size:16px">✉ Responder desde la plataforma${c.tipo === 'terminacion' ? ' (cartas listas y respuesta con IA)' : ' (la IA redacta el borrador)'}</summary><p class="v-muted" style="margin:8px 0 0">Los correos que ya se enviaron o recibieron por solicitudes@, info@ o contabilidad@ están arriba, en la línea del tiempo. Esto es para contestar desde aquí: usted corrige el texto y lo envía.</p><div id="caso-comunicaciones"></div></details>` : ''}
     <div class="v-card" style="margin-top:12px;padding:16px;border:1px solid var(--v-line);border-radius:12px">
       ${htmlFormSeguimiento(escape)}
     </div>
@@ -360,13 +364,14 @@ async function pintarDetalle(ctx) {
         <button class="v-btn v-primary" type="submit">Agregar</button></form>
     </div>`;
   enlazarCabecera(ctx);
+  cargarProcedenciaCaso(ctx.supabase, c).then((p) => { const h = el.querySelector('#caso-procedencia'); if (h) h.innerHTML = htmlProcedencia(p.correos, p.filas, escape); }).catch(() => {});
   if (c.tipo === 'terminacion') enlazarPanelActa(el, ctx, c, d, (m) => { ui.mensaje = m; renderCasos(ctx); });
   const pintarLinea = async () => {
     if (ltSt.caso !== c.id) Object.assign(ltSt, { caso: c.id, filtro: 'todo', pruebas: false, busca: '', abierto: null });
     montarLineaTiempo(el.querySelector('#caso-linea'), await cargarEventos(ctx.supabase, c, ESTADOS[c.tipo]), ltSt, escape);
   };
   await pintarLinea();
-  if (c.tipo === 'terminacion') {
+  if (['terminacion', 'mantenimiento', 'pqr'].includes(c.tipo)) {
     if (comSt.caso !== c.id) comSt = { caso: c.id, st: nuevoEstado() };
     const mostrar = async () => { const filas = await cargarComunicaciones(ctx.supabase, c.id); montarPanel(el.querySelector('#caso-comunicaciones'), ctx, c, filas, comSt.st, mostrar); await pintarLinea(); };
     await mostrar();

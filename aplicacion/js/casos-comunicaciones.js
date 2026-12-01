@@ -25,7 +25,10 @@ const datosCarta = (caso) => {
   return { inmueble: ubicacionCaso(caso) || '[inmueble]', fechaAviso: d.fecha_aviso, fechaEntrega: d.fecha_entrega, fechaVencimiento: d.fecha_vencimiento, clasificacion: clasificarTerminacion(d).clave };
 };
 const sugerida = (caso) => ({ segura: 'entrega_a_tiempo', acuerdo: 'entrega_a_tiempo', extemporanea: 'renovado_820' }[clasificarTerminacion(caso.datos || {}).clave] || null);
-const enviadas = (rows, pl) => rows.filter((r) => r.estado === 'enviada' && r.plantilla === pl);
+const enviadas = (rows, pl) => (pl === 'otra' ? [] : rows.filter((r) => r.estado === 'enviada' && r.plantilla === pl));
+/** A quién va la carta abierta: las plantillas fijas traen su destinatario; la respuesta libre ('otra') lo elige la persona. */
+const destDe = (st) => (st.clave === 'otra' ? st.destinatario || 'arrendatario' : PLANTILLAS[st.clave].destinatario);
+const destPorDefecto = (caso) => ((caso.datos || {}).solicitante === 'Propietario' ? 'propietario' : 'arrendatario');
 
 function queFalta(rows, caso) {
   const arr = rows.filter((r) => r.estado === 'enviada' && r.destinatario === 'arrendatario');
@@ -43,13 +46,14 @@ export function panelHTML(caso, rows, st, escape, modoPruebas = true) {
     const p = PLANTILLAS[clave]; const ya = enviadas(rows, clave)[0];
     return `<div style="flex:1;min-width:210px"><button type="button" class="v-btn ${principal ? 'v-primary' : 'v-quiet'}" style="width:100%;min-height:48px" data-com-abrir="${clave}">${ya ? 'Ya enviada · ' + fechaHora(ya.enviada_en) : escape(p.boton)}</button><div class="v-muted" style="font-size:12px;margin-top:4px">Va ${ROL[p.destinatario].replace('el ', 'al ')} · ${escape(p.ayuda)}</div></div>`;
   };
-  const botones = Object.keys(PLANTILLAS).map((k) => boton(k, k === sug || (k === 'aviso_propietario' && !sug))).join('');
+  const botones = caso.tipo === 'terminacion' ? Object.keys(PLANTILLAS).filter((k) => k !== 'otra').map((k) => boton(k, k === sug || (k === 'aviso_propietario' && !sug))).join('') : '';
+  const botonResp = `<div style="flex:1;min-width:210px"><button type="button" class="v-btn ${caso.tipo === 'terminacion' ? 'v-quiet' : 'v-primary'}" style="width:100%;min-height:48px" data-com-responder>✍ Responder (la IA redacta)</button><div class="v-muted" style="font-size:12px;margin-top:4px">Usted dice qué quiere contestar, la IA escribe el borrador y usted lo corrige y lo envía desde aquí.</div></div>`;
   return `<div class="v-card" id="com-panel" style="margin-top:12px;padding:16px;border:1px solid var(--v-line);border-radius:12px">
     <h3>Comunicaciones</h3>
-    <div role="status" style="margin:8px 0;padding:10px 12px;border-radius:10px;background:${falta.fondo};color:${falta.tono};font-weight:600">${falta.icono} ${escape(falta.texto)}</div>
+    ${caso.tipo === 'terminacion' ? `<div role="status" style="margin:8px 0;padding:10px 12px;border-radius:10px;background:${falta.fondo};color:${falta.tono};font-weight:600">${falta.icono} ${escape(falta.texto)}</div>` : ''}
     <div id="com-aviso" role="status" style="font-weight:600;color:#0B7A75">${st.aviso ? escape(st.aviso) : ''}</div>
     ${modoPruebas ? '<div style="margin:6px 0;padding:6px 10px;border-radius:8px;background:#FFF1D6;color:#7A4B00;font-size:13px"><strong>Modo de pruebas:</strong> nada llega a clientes; todo va a la dirección de pruebas.</div>' : ''}
-    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:10px">${botones}</div>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:10px">${botones}${botonResp}</div>
     ${st.clave ? editorHTML(caso, st, escape) : ''}
     <h4 style="margin:18px 0 6px">Historial</h4>
     ${rows.length ? `<ul style="list-style:none;padding:0;margin:0;display:grid;gap:8px">${rows.map((r) => {
@@ -63,7 +67,7 @@ export function panelHTML(caso, rows, st, escape, modoPruebas = true) {
 }
 
 function armar(caso, st) {
-  const c = { clave: st.clave, destinatario: PLANTILLAS[st.clave].destinatario, asunto: st.asunto, secciones: st.secciones };
+  const c = { clave: st.clave, destinatario: destDe(st), asunto: st.asunto, secciones: st.secciones };
   const dest = c.destinatario;
   return cartaHTML(c, { saludo: dest === 'propietario' ? 'Estimado(a) propietario(a)' : 'Estimado(a) arrendatario(a)', inmueble: datosCarta(caso).inmueble, fechaCarta: hoy(), enlaces: dest === 'propietario' ? { acepta: '#', hablar: '#', rechaza: '#' } : null, contacto: {} }, { base: (typeof location !== 'undefined' ? location.origin : '') + '/' }); // dirección absoluta: sirve en el correo real y en la vista aislada
 }
@@ -71,6 +75,8 @@ function armar(caso, st) {
 function revisar(st) {
   const texto = [st.asunto, ...st.secciones.filter((s) => s.activa !== false).map((s) => s.texto)].join('\n\n');
   const probs = revisarTexto(texto, 'carta');
+  if (st.clave === 'otra' && !st.secciones.some((x) => x.activa !== false && String(x.texto).trim())) probs.unshift({ tipo: 'datos', bloquea: true, mensaje: 'Escriba el mensaje o pida a la IA que lo redacte.', fragmento: '' });
+  if (!String(st.asunto).trim()) probs.unshift({ tipo: 'datos', bloquea: true, mensaje: 'Falta el asunto del correo.', fragmento: '' });
   const huecos = [...new Set((texto.match(/\[[^\]\n]{1,30}\]/g) || []))];
   if (huecos.length) probs.unshift({ tipo: 'datos', bloquea: true, mensaje: 'Faltan datos por completar en el texto: ' + huecos.join(', ') + '. Complételos en el caso o escríbalos aquí.', fragmento: '' });
   return probs;
@@ -83,7 +89,8 @@ function editorHTML(caso, st, escape) {
   const motivo = bloq.length ? 'Corrija lo marcado «debe corregirse».' : (avisos.length && !st.forzar ? 'Hay avisos: corríjalos o marque «enviar de todos modos».' : '');
   const ya = enviadas(st.rows || [], st.clave)[0];
   return `<div id="com-editor" style="margin-top:14px;border-top:2px solid var(--v-line);padding-top:12px">
-    <h4 style="margin:0 0 4px">${escape(p.boton)}</h4><p class="v-note">Va ${ROL[p.destinatario].replace('el ', 'al ')}. Puede cambiar cualquier párrafo; apague los opcionales si no los quiere.</p>
+    <h4 style="margin:0 0 4px">${escape(p.boton)}</h4><p class="v-note">Va ${ROL[destDe(st)].replace('el ', 'al ')}. Puede cambiar cualquier párrafo${st.clave === 'otra' ? '' : '; apague los opcionales si no los quiere'}.</p>
+    ${st.clave === 'otra' ? redactorHTML(st, escape) : ''}
     ${ya ? `<div class="v-error" role="alert" style="margin:8px 0">Esta carta ya se envió el ${escape(fechaHora(ya.enviada_en))}. Si la envía de nuevo, quedará como recordatorio ligado a la anterior.</div>` : ''}
     <label class="v-field">Asunto del correo<input id="com-asunto" class="v-input" value="${escape(st.asunto)}" maxlength="200"></label>
     <div style="display:grid;gap:10px;margin-top:10px">${st.secciones.map((s, i) => `<div style="border:1px solid var(--v-line);border-radius:10px;padding:10px"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><strong style="font-size:14px">${escape(s.titulo)}</strong>${s.opcional ? `<label style="display:flex;gap:6px;align-items:center;min-height:32px"><input type="checkbox" data-com-activa="${i}" ${s.activa !== false ? 'checked' : ''}> Incluir este párrafo</label>` : ''}</div>
@@ -96,8 +103,21 @@ function editorHTML(caso, st, escape) {
     ${avisos.length && !bloq.length ? `<label style="display:flex;gap:8px;align-items:center;margin-top:10px;min-height:40px"><input type="checkbox" id="com-forzar" ${st.forzar ? 'checked' : ''}> Entiendo los avisos y quiero enviar de todos modos</label>` : ''}
     <p id="com-motivo" role="status" style="color:#8A1C14;font-size:13px;margin:8px 0 0">${escape(motivo)}</p>
     <div id="com-confirmar" style="margin-top:6px"></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="v-btn v-quiet" id="com-prueba" style="min-height:48px" ${bloq.length ? 'disabled' : ''}>Enviarme una prueba</button><button type="button" class="v-btn v-primary" id="com-enviar" style="min-height:48px" ${motivo ? 'disabled' : ''}>Enviar ${p.destinatario === 'propietario' ? 'al propietario' : 'al arrendatario'}</button><button type="button" class="v-btn v-quiet" id="com-cerrar" style="min-height:48px">Cerrar</button></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="v-btn v-quiet" id="com-prueba" style="min-height:48px" ${bloq.length ? 'disabled' : ''}>Enviarme una prueba</button><button type="button" class="v-btn v-primary" id="com-enviar" style="min-height:48px" ${motivo ? 'disabled' : ''}>Enviar ${destDe(st) === 'propietario' ? 'al propietario' : 'al arrendatario'}</button><button type="button" class="v-btn v-quiet" id="com-cerrar" style="min-height:48px">Cerrar</button></div>
     <div id="com-msg" role="status" class="v-note" style="margin-top:8px"></div></div>`;
+}
+
+function redactorHTML(st, escape) {
+  const r = st.redactor || {};
+  return `<div style="margin:10px 0;padding:12px;border:2px solid #0B7A75;border-radius:12px;background:#F2FAF9">
+    <strong>Paso 1 · Dígale a la IA qué quiere responder</strong>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;align-items:flex-end">
+      <label class="v-field">¿A quién le responde?<select id="com-dest" class="v-input"><option value="arrendatario" ${destDe(st) === 'arrendatario' ? 'selected' : ''}>Al arrendatario</option><option value="propietario" ${destDe(st) === 'propietario' ? 'selected' : ''}>Al propietario</option></select></label>
+    </div>
+    <label class="v-field" style="margin-top:8px">Qué quiere decirle (en sus palabras; puede dejarlo vacío y la IA responde a lo último que llegó)<textarea id="com-instruccion" class="v-input" rows="3" maxlength="800" style="width:100%;font-size:16px" placeholder="Ej.: Dígale que ya recibimos su solicitud, que el arquitecto visitará esta semana y que le confirmamos el día.">${escape(r.instruccion || '')}</textarea></label>
+    <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button type="button" class="v-btn v-primary" id="com-redactar" style="min-height:46px" ${r.cargando ? 'disabled' : ''}>✨ ${r.cargando ? 'Redactando…' : 'Redactar con IA'}</button><span id="com-redactor-msg" role="status" class="v-note">${escape(r.mensaje || 'La IA solo escribe un borrador; no se envía nada hasta que usted lo apruebe.')}</span></div>
+    <div style="margin-top:8px"><button type="button" class="v-btn v-quiet" id="com-mas" style="min-height:40px">＋ Agregar un párrafo en blanco</button></div>
+  </div>`;
 }
 
 const NOM_IA = { ortografia: 'Ortografía', redaccion: 'Redacción', tono: 'Tono', juridico: 'Jurídico' };
@@ -137,6 +157,9 @@ function enlazar(el, ctx, caso, rows, st, repintar, alEnviar) {
   el.querySelectorAll('[data-com-abrir]').forEach((b) => {
     b.onclick = () => { const b0 = borrador(b.dataset.comAbrir, datosCarta(caso)); Object.assign(st, { clave: b0.clave, asunto: b0.asunto, secciones: b0.secciones, forzar: false, rows }); repintar(); };
   });
+  el.querySelectorAll('[data-com-responder]').forEach((b) => {
+    b.onclick = () => { Object.assign(st, { clave: 'otra', destinatario: destPorDefecto(caso), asunto: '', secciones: [{ id: 'r1', titulo: 'Párrafo 1', texto: '', activa: true }], forzar: false, rows, ia: null, redactor: {} }); repintar(); };
+  });
   if (st.aviso && !st.clave) { const a = $('#com-aviso'); if (a) a.textContent = st.aviso; delete st.aviso; }
   if (!st.clave) return;
   st.rows = rows;
@@ -146,6 +169,23 @@ function enlazar(el, ctx, caso, rows, st, repintar, alEnviar) {
   el.querySelectorAll('[data-com-texto]').forEach((x) => { x.oninput = diferido; });
   el.querySelectorAll('[data-com-activa]').forEach((x) => { x.onchange = () => { leer(); st.secciones[+x.dataset.comActiva].activa = x.checked; repintar(true); }; });
   if ($('#com-forzar')) $('#com-forzar').onchange = (e) => { st.forzar = e.target.checked; repintar(true); };
+  if (st.clave === 'otra') {
+    $('#com-dest').onchange = (e) => { leer(); st.destinatario = e.target.value; repintar(); };
+    $('#com-mas').onclick = () => { leer(); st.secciones.push({ id: 'r' + (st.secciones.length + 1), titulo: 'Párrafo ' + (st.secciones.length + 1), texto: '', activa: true }); repintar(); };
+    $('#com-redactar').onclick = async () => {
+      leer(); st.redactor = { ...(st.redactor || {}), instruccion: $('#com-instruccion').value, cargando: true, mensaje: 'La IA está escribiendo el borrador…' }; repintar();
+      const { data, error } = await ctx.supabase.functions.invoke('redactar-respuesta-caso', { body: { caso_id: caso.id, destinatario: destDe(st), instruccion: st.redactor.instruccion } });
+      st.redactor.cargando = false;
+      if (error || !data || !data.ok) {
+        const m = data && data.motivo;
+        st.redactor.mensaje = m === 'sin_clave' ? 'Falta la clave de IA de la empresa (Casos → Ajustes de IA). Mientras tanto puede escribir el mensaje a mano.' : m === 'apagada' ? 'La IA está apagada en los ajustes. Puede escribir el mensaje a mano.' : 'La IA no pudo redactar ahora. Intente de nuevo o escriba el mensaje a mano.';
+      } else {
+        const r = data.resultado; st.asunto = r.asunto || st.asunto; st.secciones = r.parrafos.map((t, i) => ({ id: 'r' + (i + 1), titulo: 'Párrafo ' + (i + 1), texto: t, activa: true }));
+        st.ia = null; st.redactor.mensaje = 'Borrador listo' + (data.modelo ? ' (' + data.modelo + ')' : '') + '. Léalo, corríjalo si hace falta y revise abajo antes de enviar.';
+      }
+      repintar();
+    };
+  }
   $('#com-ia').onclick = async () => {
     leer();
     const partes = [['Asunto', st.asunto, -1], ...st.secciones.map((x, i) => [x.titulo || 'Párrafo ' + (i + 1), x.texto, i]).filter((_, i) => st.secciones[i].activa !== false)];
@@ -163,8 +203,8 @@ function enlazar(el, ctx, caso, rows, st, repintar, alEnviar) {
   const msg = (m) => { $('#com-msg').textContent = m; };
   const enviar = async (modo) => {
     leer(); if (st.enviando) return; st.enviando = true;
-    const p = PLANTILLAS[st.clave]; const ya = enviadas(rows, st.clave)[0];
-    const body = { caso_id: caso.id, plantilla: st.clave, destinatario: p.destinatario, modo, asunto: ya && modo === 'real' ? 'Recordatorio: ' + st.asunto : st.asunto, cuerpo_html: armar(caso, st), ligada_a: ya && modo === 'real' ? ya.id : null };
+    const ya = enviadas(rows, st.clave)[0];
+    const body = { caso_id: caso.id, plantilla: st.clave, destinatario: destDe(st), modo, asunto: ya && modo === 'real' ? 'Recordatorio: ' + st.asunto : st.asunto, cuerpo_html: armar(caso, st), ligada_a: ya && modo === 'real' ? ya.id : null };
     for (const id of ['#com-enviar', '#com-prueba']) $(id).disabled = true; msg('Enviando…');
     const inv = ctx.supabase.functions?.invoke;
     if (!inv) { st.enviando = false; for (const id of ['#com-enviar', '#com-prueba']) $(id).disabled = false; return msg('El envío todavía no está conectado en esta pantalla. La carta no se envió.'); }
@@ -175,8 +215,7 @@ function enlazar(el, ctx, caso, rows, st, repintar, alEnviar) {
   };
   $('#com-prueba').onclick = () => enviar('prueba');
   $('#com-enviar').onclick = () => {
-    const p = PLANTILLAS[st.clave];
-    $('#com-confirmar').innerHTML = `<div style="border:2px solid #1A2C45;border-radius:10px;padding:10px 12px"><strong>Se enviará ${p.destinatario === 'propietario' ? 'al PROPIETARIO' : 'al ARRENDATARIO'}.</strong> ¿Confirma?<div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="v-btn v-primary" id="com-si" style="min-height:44px">Sí, enviar</button><button type="button" class="v-btn v-quiet" id="com-no" style="min-height:44px">Cancelar</button></div></div>`;
+    $('#com-confirmar').innerHTML = `<div style="border:2px solid #1A2C45;border-radius:10px;padding:10px 12px"><strong>Se enviará ${destDe(st) === 'propietario' ? 'al PROPIETARIO' : 'al ARRENDATARIO'}.</strong> ¿Confirma?<div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="v-btn v-primary" id="com-si" style="min-height:44px">Sí, enviar</button><button type="button" class="v-btn v-quiet" id="com-no" style="min-height:44px">Cancelar</button></div></div>`;
     $('#com-si').onclick = () => enviar('real'); $('#com-no').onclick = () => { $('#com-confirmar').innerHTML = ''; };
   };
   if (st.aviso) { msg(st.aviso); delete st.aviso; }

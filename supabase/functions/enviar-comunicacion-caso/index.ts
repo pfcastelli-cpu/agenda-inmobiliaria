@@ -46,7 +46,7 @@ Deno.serve(async (req) => {
   if (!m || !m.activo || !['administrador', 'coordinador'].includes(m.rol)) return json({ ok: false, error: 'No autorizado.' }, 403);
 
   // Evita enviar dos veces la misma carta: un reenvío debe venir ligado a la anterior (recordatorio).
-  if (modo === 'real' && !b.ligada_a) {
+  if (modo === 'real' && !b.ligada_a && b.plantilla !== 'otra') { // 'otra' = respuesta libre: un caso puede tener varias
     const { data: ya } = await admin.from('agenda_casos_comunicaciones').select('id').eq('caso_id', caso.id).eq('plantilla', b.plantilla).eq('destinatario', dest).eq('estado', 'enviada').is('ligada_a', null).limit(1);
     if (ya?.length) return json({ ok: false, error: 'Esta carta ya se envió. Para insistir, envíela como recordatorio.' }, 409);
   }
