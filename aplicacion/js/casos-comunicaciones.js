@@ -5,6 +5,7 @@
 // tiene correos ni nombres de clientes. Mientras el modo de pruebas esté activo, todo correo va solo a la dirección de pruebas.
 import { PLANTILLAS, borrador, cartaHTML } from './casos-cartas.js';
 import { revisarTexto } from './casos-informes.js';
+import { revisarRedaccion } from './casos-ia.js';
 import { clasificarTerminacion } from './casos-inmuebles.js';
 import { ubicacionCaso } from './casos-direcciones.js';
 
@@ -89,12 +90,30 @@ function editorHTML(caso, st, escape) {
       <textarea class="v-input" data-com-texto="${i}" rows="4" style="width:100%;min-height:100px;margin-top:6px;font-size:16px" ${s.activa === false ? 'disabled' : ''}>${escape(s.texto)}</textarea></div>`).join('')}</div>
     <div class="v-note" style="margin-top:12px"><strong>Revisión de los textos</strong></div>
     <div id="com-rev" aria-live="polite" style="display:grid;gap:6px;margin-top:6px">${probs.length ? probs.map((x) => `<div style="font-size:13px;border-radius:8px;padding:8px 10px;background:${x.bloquea ? '#FDECEA' : '#FFF1D6'};color:${x.bloquea ? '#8A1C14' : '#7A4B00'}"><strong>${NOM[x.tipo]}${x.bloquea ? ' (debe corregirse)' : ' (aviso)'}:</strong> ${escape(x.mensaje)}${x.fragmento ? ` <em>(«${escape(x.fragmento)}»)</em>` : ''}</div>`).join('') : '<div style="font-size:13px;border-radius:8px;padding:8px 10px;background:#E3F5F2;color:#0B5E5A">La revisión básica no encontró alertas. No reemplaza la revisión de una persona.</div>'}</div>
+    <div style="margin-top:10px"><button type="button" class="v-btn" id="com-ia" style="min-height:44px">✨ Revisar redacción y ortografía con IA</button> <span class="v-muted" style="font-size:13px">Solo lee el texto de la carta (sin nombres ni datos personales) y sugiere cambios. Usted decide si los aplica.</span></div>
+    <div id="com-ia-res" aria-live="polite">${iaHTML(st, escape)}</div>
     <details style="margin-top:12px" open><summary style="cursor:pointer;min-height:36px;font-weight:600">Vista previa del correo</summary><iframe sandbox="allow-same-origin" title="Vista previa de la carta" srcdoc="${escape(armar(caso, st))}" style="width:100%;height:560px;border:1px solid var(--v-line);border-radius:10px;background:#fff;margin-top:6px"></iframe></details>
     ${avisos.length && !bloq.length ? `<label style="display:flex;gap:8px;align-items:center;margin-top:10px;min-height:40px"><input type="checkbox" id="com-forzar" ${st.forzar ? 'checked' : ''}> Entiendo los avisos y quiero enviar de todos modos</label>` : ''}
     <p id="com-motivo" role="status" style="color:#8A1C14;font-size:13px;margin:8px 0 0">${escape(motivo)}</p>
     <div id="com-confirmar" style="margin-top:6px"></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="v-btn v-quiet" id="com-prueba" style="min-height:48px" ${bloq.length ? 'disabled' : ''}>Enviarme una prueba</button><button type="button" class="v-btn v-primary" id="com-enviar" style="min-height:48px" ${motivo ? 'disabled' : ''}>Enviar ${p.destinatario === 'propietario' ? 'al propietario' : 'al arrendatario'}</button><button type="button" class="v-btn v-quiet" id="com-cerrar" style="min-height:48px">Cerrar</button></div>
     <div id="com-msg" role="status" class="v-note" style="margin-top:8px"></div></div>`;
+}
+
+const NOM_IA = { ortografia: 'Ortografía', redaccion: 'Redacción', tono: 'Tono', juridico: 'Jurídico' };
+function iaHTML(st, escape) {
+  if (!st.ia) return '';
+  if (st.ia.cargando) return '<p class="v-note" role="status">La IA está revisando el texto…</p>';
+  if (st.ia.error) return `<p class="v-note" role="status">${escape(st.ia.error)}</p>`;
+  const bloques = st.ia.items.map((it) => {
+    const cambio = it.ia && it.ia.texto_sugerido && it.ia.texto_sugerido.trim() !== it.original.trim();
+    const avisos = (it.ia && it.ia.avisos) || [];
+    if (!cambio && !avisos.length) return `<div style="font-size:13px;padding:8px 10px;border-radius:8px;background:#E3F4F3;color:#0B6661">✓ ${escape(it.rotulo)}: sin observaciones.</div>`;
+    return `<div style="border:1px solid #c9d3df;border-radius:10px;padding:10px;background:#fff"><strong>${escape(it.rotulo)}</strong>
+      ${avisos.map((a) => `<div style="font-size:13px;margin-top:4px"><b>${escape(NOM_IA[a.tipo] || 'Nota')}:</b> ${escape(a.mensaje)}${a.fragmento ? ' <i>«' + escape(a.fragmento) + '»</i>' : ''}</div>`).join('')}
+      ${cambio ? `<div style="margin-top:6px;font-size:14px;white-space:pre-wrap;background:#F2F5F9;border-radius:8px;padding:8px">${escape(it.ia.texto_sugerido)}</div><button type="button" class="v-btn v-primary" data-com-aplicar="${it.i}" style="margin-top:6px;min-height:40px">Usar esta versión</button>` : ''}</div>`;
+  }).join('');
+  return `<div style="display:grid;gap:8px;margin-top:8px"><div class="v-note"><strong>Sugerencias de la IA</strong> (preliminares)${st.ia.modelo ? ' · ' + escape(st.ia.modelo) : ''}</div>${bloques}</div>`;
 }
 
 /** Estado de la pantalla (por caso abierto). */
@@ -127,6 +146,19 @@ function enlazar(el, ctx, caso, rows, st, repintar, alEnviar) {
   el.querySelectorAll('[data-com-texto]').forEach((x) => { x.oninput = diferido; });
   el.querySelectorAll('[data-com-activa]').forEach((x) => { x.onchange = () => { leer(); st.secciones[+x.dataset.comActiva].activa = x.checked; repintar(true); }; });
   if ($('#com-forzar')) $('#com-forzar').onchange = (e) => { st.forzar = e.target.checked; repintar(true); };
+  $('#com-ia').onclick = async () => {
+    leer();
+    const partes = [['Asunto', st.asunto, -1], ...st.secciones.map((x, i) => [x.titulo || 'Párrafo ' + (i + 1), x.texto, i]).filter((_, i) => st.secciones[i].activa !== false)];
+    st.ia = { cargando: true }; repintar();
+    const res = await Promise.all(partes.map(async ([rotulo, texto, i]) => ({ rotulo, original: texto, i, ...(await revisarRedaccion(ctx.supabase, ctx.empresaId, texto, 'carta')) })));
+    const motivo = res.find((r) => r.motivo)?.motivo;
+    if (res.every((r) => !r.ia)) st.ia = { error: motivo === 'datos' ? 'El texto tiene datos personales o huecos sin completar; no se envió a la IA. Complételos y vuelva a intentar.' : motivo === 'sin_clave' ? 'Falta la clave de IA de la empresa (Ajustes de IA).' : motivo === 'apagada' ? 'La IA está apagada en los ajustes.' : 'La IA no pudo responder ahora. Quedó la revisión básica de arriba.' };
+    else st.ia = { items: res.map((r) => ({ rotulo: r.rotulo, original: r.original, i: r.i, ia: r.ia })), modelo: res.find((r) => r.modelo)?.modelo };
+    repintar();
+  };
+  el.querySelectorAll('[data-com-aplicar]').forEach((b) => {
+    b.onclick = () => { const i = +b.dataset.comAplicar; const it = st.ia.items.find((x) => x.i === i); if (!it) return; if (i === -1) st.asunto = it.ia.texto_sugerido.trim(); else st.secciones[i].texto = it.ia.texto_sugerido.trim(); st.ia.items = st.ia.items.filter((x) => x.i !== i); repintar(); };
+  });
   $('#com-cerrar').onclick = () => { Object.assign(st, nuevoEstado()); repintar(); };
   const msg = (m) => { $('#com-msg').textContent = m; };
   const enviar = async (modo) => {

@@ -8,6 +8,7 @@ import { cargarComunicaciones, montarPanel, nuevoEstado } from './casos-comunica
 
 import { cargarEventos, montarLineaTiempo, eventoDeCorreo, FAMILIA } from './casos-linea-tiempo.js';
 const escapeAttr = (t) => String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+import { balonCaso, htmlBalon, enlazarBalon } from './casos-balon.js';
 import { cargarCorreosEmpresa, agruparDetectados, comoCaso, estadoPqrDet, visibleDet, fechaAsambleaDet, htmlDetalleDetectado, enlazarDetalleDetectado, fichaHtml } from './casos-detectados.js';
 import { pintarCorreos, pintarPendientesSedi, contarCorreosPendientesSedi, reiniciarCorreos } from './casos-correos.js';
 import { cargarAjustes, htmlAjustes, enlazarAjustes, pedirOpinion, htmlOpinion } from './casos-ia.js';
@@ -325,9 +326,11 @@ async function pintarDetalle(ctx) {
   const nCola = await contarCola(ctx);
   const abierto = !c.cerrado_en;
   const d = c.datos || {};
+  const hoy = hoyBogota();
   const actas = c.tipo === 'terminacion' ? await cargarActas(supabase, c.id) : [];
   el.innerHTML = `${cabecera(ctx, nCola)}
     <div style="position:sticky;top:0;z-index:20;background:var(--v-bg,#F5F7FA);padding:8px 0;margin-top:4px"><button type="button" class="v-btn v-primary" id="caso-volver">← Volver a ${escape((TIPOS[c.tipo] || 'la lista').toLowerCase())}</button></div>
+    ${htmlBalon(balonCaso(c), escape, { recordatorio: d.recordatorio || '', plazo: c.fecha_limite || '', hoy })}
     ${c.tipo === 'mantenimiento' ? htmlQueSigue(c, escape) : ''}
     ${fichaCaso(c, d, escape)}
     ${c.tipo === 'terminacion' ? htmlPanelActa(c, d, actas, clasificarTerminacion(d).clave, escape) : ''}
@@ -371,6 +374,7 @@ async function pintarDetalle(ctx) {
   const $ = (i) => el.querySelector('#' + i);
   const mostrarError = (m) => { const e = $('caso-error'); e.hidden = false; e.textContent = m; };
   $('caso-volver').onclick = () => { ui.abierto = null; renderCasos(ctx); };
+  enlazarBalon(el, async (v) => { const { error: e } = await ctx.supabase.from('agenda_casos').update({ fecha_limite: v.plazo || null, datos: { ...d, recordatorio: v.recordatorio || '' } }).eq('id', c.id); return e ? e.message : null; }, () => renderCasos(ctx));
   const mover = el.querySelector('#caso-mover');
   if (mover) mover.onclick = async () => {
     const nuevo = c.tipo === 'pqr' ? 'mantenimiento' : 'pqr';
@@ -423,7 +427,7 @@ async function pintarCola(ctx) {
   const filas = data || [];
   const nCor = await contarCorreosPendientesSedi(supabase, empresaId);
   el.innerHTML = `${cabecera(ctx, filas.length + nCor)}
-    <p class="v-note" style="margin-top:12px">Sedi no tiene API para escribir. Lo que se haga aquí queda en esta lista y el asistente de Chrome (con la sesión de Sedi de Felipe) lo pasa a Sedi y lo marca como hecho. También se puede marcar a mano.</p>
+    <p class="v-note" style="margin-top:12px">Sedi no tiene API para escribir. Lo que se haga aquí queda en esta lista y se pasa a Sedi desde Claude con la sesión de Sedi abierta. Usted recibe un aviso por correo cuando hay pendientes, y el número rojo de la pestaña muestra cuántos hay. También se puede marcar a mano.</p>
     ${error ? `<div class="v-error" role="alert">${escape(error.message)}</div>` : ''}
     ${filas.length === 0 ? '<div class="v-empty" style="margin-top:16px"><h3>Todo está al día con Sedi</h3></div>'
       : `<div style="display:grid;gap:10px;margin-top:14px">${filas.map((f) => { const k = f.agenda_casos || {}; return `<div class="v-card" style="padding:12px 14px;border:1px solid var(--v-line);border-radius:10px">

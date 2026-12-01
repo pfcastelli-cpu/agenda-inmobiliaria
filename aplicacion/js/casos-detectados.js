@@ -3,6 +3,7 @@
 // La verificación y los datos que completa una persona (quién asiste, si se avisó al propietario, poder) se guardan en
 // agenda_casos_detectados (sql/125). Si esa tabla aún no existe, se recuerdan en el navegador (localStorage).
 import { montarLineaTiempo, eventoDeCorreo, FAMILIA } from './casos-linea-tiempo.js';
+import { balonDetectado, htmlBalon, enlazarBalon } from './casos-balon.js';
 import { rotuloInmueble } from './casos-direcciones.js';
 import { colorMes, claveMes, rotuloMes } from './casos-panorama.js';
 
@@ -211,7 +212,8 @@ export const origenFechaDet = (g) => (estadoDe(g.clave).datos?.fecha_asamblea ? 
 /** Un caso detectado vestido de caso, para mostrarlo en la misma lista (y filtros) que los casos reales. */
 export function comoCaso(g, conFecha = false) {
   const ult = String(g.ultimo || '').slice(0, 10);
-  const d = { n_inmueble: g.cod || '', ciudad: '' };
+  const dd = estadoDe(g.clave).datos || {};
+  const d = { n_inmueble: g.cod || '', ciudad: '', recordatorio: dd.recordatorio || '', plazo: dd.plazo || '' };
   if (g.tipo === 'asamblea') d.fecha_asamblea = fechaAsambleaDet(g) || '';
   if (conFecha && g.tipo === 'terminacion') d.fecha_entrega = ult;
   if (conFecha && g.tipo === 'mantenimiento') d.inicio_obra = ult;
@@ -264,7 +266,9 @@ export function htmlDetalleDetectado(g, escape) {
       <div><strong>${escape(h.rotulo)}</strong>${h.correo ? `<small>${escape(fechaHora(h.correo.fecha))} · ${h.correo.direccion === 'entrante' ? 'Recibido de' : 'Enviado a'} ${escape(clip(h.correo.direccion === 'entrante' ? h.correo.de : h.correo.para, 50))}</small><small>${escape(clip(h.correo.resumen, 220))}</small>` : (h.manual ? `<small>${escape(h.manual)} · ${escape(h.nota || 'anotado por una persona')}</small>` : '<small class="dt-falta">No aparece en los correos leídos.</small>')}</div>
       <div>${h.correo && h.correo.enlace_drive ? `<a class="dt-btn" href="${escape(h.correo.enlace_drive)}" target="_blank" rel="noopener noreferrer">Abrir correo</a>` : ''}</div></div>`).join('');
   const tabla = `<div class="dt-wrap"><table class="dt-tabla"><thead><tr><th>Fecha</th><th>Sentido</th><th>Quién</th><th>Qué dice</th><th>Correo</th></tr></thead><tbody>${[...g.correos].reverse().map((x) => `<tr><td>${escape(fechaHora(x.fecha))}</td><td>${x.direccion === 'entrante' ? '📥 Recibido' : '📤 Enviado'}</td><td>${escape(clip(x.direccion === 'entrante' ? x.de : x.para, 40))}</td><td>${escape(clip(x.resumen, 200))}</td><td>${x.enlace_drive ? `<a href="${escape(x.enlace_drive)}" target="_blank" rel="noopener noreferrer">Abrir</a>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
-  return `${f}${que}
+  const hoyD = new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10);
+  const balon = htmlBalon(balonDetectado(g, hoyD, estadoPqrDet(g, hoyD)), escape, { recordatorio: d.recordatorio || '', plazo: d.plazo || '', hoy: hoyD });
+  return `${balon}${f}${que}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="dt-btn" data-det-ok>✓ Está bien, verificado</button><button type="button" class="dt-btn sec" data-det-no>No es un caso, quitar</button>${ok ? '<button type="button" class="dt-btn sec" data-det-deshacer>Volver a «por verificar»</button>' : ''}</div>
     <p id="det-error" class="v-error" role="alert" hidden></p>
     <section class="dt-hitos" aria-label="Qué pasó y cuándo"><h3>Qué pasó y cuándo</h3>${filasHitos}</section>
@@ -276,6 +280,7 @@ export function htmlDetalleDetectado(g, escape) {
 export function enlazarDetalleDetectado(el, g, escape, volver, repintar) {
   montarLineaTiempo(el.querySelector('#det-linea'), g.correos.map(eventoDeCorreo), Object.assign(ltDet, ltDet.caso === g.clave ? {} : { caso: g.clave, filtro: 'todo', pruebas: false, busca: '', abierto: null }), escape);
   const aviso = (m) => { const e = el.querySelector('#det-error'); if (e && m) { e.hidden = false; e.textContent = m; } };
+  enlazarBalon(el, (v) => guardarEstado(g.clave, g.tipo, { datos: v }), repintar);
   const ok = el.querySelector('[data-det-ok]'); if (ok) ok.onclick = async () => { aviso(await guardarEstado(g.clave, g.tipo, { estado: 'verificado' })); repintar(); };
   const no = el.querySelector('[data-det-no]'); if (no) no.onclick = async () => { aviso(await guardarEstado(g.clave, g.tipo, { estado: 'descartado' })); volver(); };
   const des = el.querySelector('[data-det-deshacer]'); if (des) des.onclick = async () => { aviso(await guardarEstado(g.clave, g.tipo, { estado: 'por_verificar' })); repintar(); };

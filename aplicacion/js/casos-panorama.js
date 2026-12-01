@@ -130,6 +130,7 @@ function tarjeta(c, hoy, escape) {
   }
   const cuando = c._det && c.tipo !== 'asamblea' ? `Último correo: ${fecha(fin)}` : fin ? `${diaSemana(fin)} ${fecha(fin)}${d.hora ? ', ' + escape(d.hora) : ''}` : 'Fecha por confirmar';
   if (c._det) { etiquetas.unshift(insignia(c._porVerificar ? 'Por verificar' : '✓ Verificado', c._porVerificar ? AMBAR : VERDE, escape)); etiquetas.push(insignia(`${c._det.correos.length} correo(s)`, GRIS, escape)); }
+  if (d.plazo || d.recordatorio || c.fecha_limite) etiquetas.push(insignia(`⏰ ${d.plazo || c.fecha_limite ? 'Plazo ' + fecha(d.plazo || c.fecha_limite) : ''}${d.recordatorio ? (d.plazo || c.fecha_limite ? ' · ' : '') + 'Recordar ' + fecha(d.recordatorio) : ''}`, ((d.plazo || c.fecha_limite || '9') < hoy || (d.recordatorio && d.recordatorio <= hoy)) ? ROJO : AZUL, escape));
   if (c._pqr) etiquetas.unshift(insignia(c._pqr, c._pqr === 'Pendiente de responder' ? ROJO : c._pqr === 'Respondida' ? VERDE : GRIS, escape));
   if (c._det && c.tipo === 'asamblea') etiquetas.push(!fin ? insignia('Fecha por confirmar: el correo no la dice; anótela dentro', AMBAR, escape) : insignia(c._fechaOrigen === 'correo' ? 'Fecha leída del correo' : 'Fecha anotada', VERDE, escape));
   const abrir = c._det ? `data-det-abrir="${escape(c.id)}"` : `data-caso-abrir="${c.id}"`;

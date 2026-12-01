@@ -149,11 +149,10 @@ export async function pintarPendientesSedi(host, ctx, repintar) {
   const { supabase, empresaId, escape } = ctx;
   const { data } = await supabase.from('agenda_inmueble_correos').select('*').eq('empresa_id', empresaId).eq('estado', 'activo').eq('sedi_estado', 'pendiente').not('inmueble_cod', 'is', null).order('fecha', { ascending: true }).limit(300);
   const filas = data || [];
-  const instruccion = 'Pasa a SEDI los correos pendientes de «Casos → Sincronizar con Sedi → Correos por anotar en Sedi»: abre cada contrato, agrega el texto como seguimiento con su fecha, comprueba que quedó escrito y luego márcalo como hecho aquí. No envíes ningún correo desde SEDI.';
   host.innerHTML = `<h3 style="margin:22px 0 4px">Correos por anotar en Sedi (${filas.length})</h3>
-    <p class="v-muted" style="margin:0 0 8px">Nadie tiene que acordarse: cada correo importante aparece aquí con el texto ya listo. Para pasarlos a Sedi, copie la instrucción y péguela en Claude con la sesión de Sedi abierta; él los anota y los marca como hechos.</p>
+    <p class="v-muted" style="margin:0 0 8px">Nadie tiene que acordarse: cada correo importante aparece aquí con el texto ya listo. Usted recibe un aviso por correo cuando hay pendientes; con la sesión de Sedi abierta en Claude, los pasa y los marca como hechos.</p>
     ${filas.length === 0 ? '<div class="v-empty"><h3>No hay correos pendientes de Sedi</h3></div>' : `
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><button type="button" class="v-btn v-primary" id="cor-copiar-instr">Copiar instrucción para Claude</button><button type="button" class="v-btn v-quiet" id="cor-todos-hechos">Marcar todos como hechos</button><span id="cor-msg" class="v-muted" role="status"></span></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><button type="button" class="v-btn v-primary" id="cor-avisar">Avisarme por correo ahora</button><button type="button" class="v-btn v-quiet" id="cor-todos-hechos">Marcar todos como hechos</button><span id="cor-msg" class="v-muted" role="status"></span></div>
     <div style="display:grid;gap:10px">${filas.map((x) => `<div class="v-card" style="padding:12px 14px;border:1px solid var(--v-line);border-radius:10px">
       <div class="v-muted" style="font-size:13px">${escape(rotuloInmueble(x.inmueble_cod))} · ${escape(x.contrato_ref || 'sin contrato')} · ${escape(fechaHora(x.fecha))}</div>
       <div style="margin-top:4px">${escape(x.sedi_texto || x.resumen || '')}</div>
@@ -163,6 +162,11 @@ export async function pintarPendientesSedi(host, ctx, repintar) {
   host.querySelectorAll('[data-cor-omitir]').forEach((b) => { b.onclick = () => marcar([b.dataset.corOmitir], 'omitido'); });
   const todos = host.querySelector('#cor-todos-hechos');
   if (todos) todos.onclick = () => marcar(filas.map((x) => x.id), 'hecho');
-  const cp = host.querySelector('#cor-copiar-instr');
-  if (cp) cp.onclick = async () => { try { await navigator.clipboard.writeText(instruccion); host.querySelector('#cor-msg').textContent = 'Instrucción copiada. Péguela en Claude.'; } catch { host.querySelector('#cor-msg').textContent = instruccion; } };
+  const av = host.querySelector('#cor-avisar');
+  if (av) av.onclick = async () => {
+    const msg = host.querySelector('#cor-msg'); av.disabled = true; msg.textContent = 'Enviando el aviso…';
+    const { data, error } = await supabase.functions.invoke('avisar-sync-sedi', { body: { empresa_id: ctx.empresaId, manual: true } });
+    av.disabled = false;
+    msg.textContent = error || !data || !data.ok ? 'No se pudo enviar el aviso: ' + ((data && data.error) || (error && error.message) || 'error desconocido') : data.enviado ? (data.pruebas ? 'Aviso enviado a la dirección de pruebas.' : 'Aviso enviado a los administradores.') : (data.motivo || 'No se envió.');
+  };
 }

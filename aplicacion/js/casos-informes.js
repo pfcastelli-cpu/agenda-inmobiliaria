@@ -20,10 +20,21 @@ const fechaLarga = (iso) => (iso ? new Date(iso + 'T12:00:00').toLocaleDateStrin
 const insignia = (texto, color) => `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="display:inline-table"><tr><td bgcolor="${tinte(color)}" style="background:${tinte(color)};border-radius:999px;padding:5px 13px;font-family:${FUENTE};font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:${color}">${esc(texto)}</td></tr></table>`;
 
 const CSS = `
-  :root{color-scheme:light only;supported-color-schemes:light only}
+  :root{color-scheme:light dark;supported-color-schemes:light dark}
   body{margin:0;padding:0;background:${FONDO};-webkit-text-size-adjust:100%;text-size-adjust:100%}
   img{border:0;outline:none;text-decoration:none;-ms-interpolation-mode:bicubic}
   a{color:${AZUL}}
+  /* Modo oscuro (Apple Mail, iOS, Outlook, Thunderbird). Gmail aplica su propia inversión. Los fondos y textos van por selector de atributo
+     porque el correo usa estilos en línea; las fotos y los botones turquesa no se tocan. */
+  @media (prefers-color-scheme:dark){
+    body,[bgcolor="${FONDO}"]{background:#0D1520!important}
+    [bgcolor="#ffffff"],.contenedor{background:#152233!important}
+    [style*="color:${TEXTO}"]{color:#E6ECF4!important}
+    [style*="color:${SUAVE}"]{color:#AAB6C6!important}
+    [style*="color:${AZUL}"]{color:#CFE0F5!important}
+    a{color:#7FD6D2!important}
+    .ficha,.ficha td{background:#1D2D42!important}
+  }
   @media only screen and (max-width:640px){
     .contenedor{width:100%!important;border-radius:0!important}
     .pad{padding-left:20px!important;padding-right:20px!important}
@@ -38,7 +49,7 @@ const CSS = `
 const DATOS_LEGALES = (c = {}) => `${esc(c.razon || 'Patrimonios Inmobiliarios S.A.S.')}${c.nit ? ` (NIT ${esc(c.nit)})` : ''}`;
 
 function envoltura({ titulo, previa, cuerpo, c }) {
-  return `<!doctype html><html lang="es" xmlns:o="urn:schemas-microsoft-com:office:office"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light only"><meta name="format-detection" content="telephone=no,date=no,address=no,email=no"><title>${esc(titulo)}</title>
+  return `<!doctype html><html lang="es" xmlns:o="urn:schemas-microsoft-com:office:office"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><meta name="format-detection" content="telephone=no,date=no,address=no,email=no"><title>${esc(titulo)}</title>
 <!--[if mso]><xml><o:OfficeDocumentSettings><o:AllowPNG/><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml><![endif]-->
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet"><style>${CSS}</style></head>
 <body bgcolor="${FONDO}" style="margin:0;padding:0;background:${FONDO};font-family:${FUENTE}">
