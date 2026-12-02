@@ -16,7 +16,7 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { marcaCorreo } from '../_shared/marca-correo.ts';
 import { correoVisita, TEXTO_PUNTUALIDAD } from '../_shared/visita-correo.ts';
 import { botonesCorreo, type BotonCorreo } from '../_shared/plantilla-correo.ts';
-import nodemailer from 'npm:nodemailer@6.9.16';
+import { crearTransporte } from '../_shared/transporte-correo.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -386,7 +386,7 @@ Deno.serve(async (req) => {
     etiqueta: `Confirmación de visita${numeroInmueble ? ` · Inmueble ${numeroInmueble}` : ''}`,
     motivo: 'Te escribimos porque acabas de agendar una visita. Este correo sale automáticamente al agendar.',
     boton: cita.token_cliente ? { texto: 'Confirmo que asistiré', url: `https://citas.patrimonios.co/visita/${cita.token_cliente}?accion=confirmar` } : undefined,
-    despues: `${cita.token_cliente ? '<p style="margin:0 0 12px">Toca <b>«Confirmo que asistiré»</b> para avisarnos que irás: así tu asesor sabe que cuenta contigo.</p>' : ''}${inmuebleOcupado ? '<p style="margin:0 0 12px"><b>Inmueble ocupado:</b> tu visita sigue confirmada. Si recibes un aviso para elegir otra hora, no vayas a la hora anterior. Revisa tu correo antes de salir.</p>' : ''}${enlaces}${cita.token_cliente ? `<p style="font-size:14px;margin:12px 0 0">¿Necesitas cambiarla o cancelarla? <a href="https://citas.patrimonios.co/visita/${cita.token_cliente}">Ver, cambiar o cancelar mi visita</a>.</p>` : ''}<p style="font-size:13px;margin:12px 0 0">Puedes añadir el archivo adjunto a tu calendario.</p>`,
+    despues: `${cita.token_cliente ? '<p style="margin:0 0 12px">Toca <b>«Confirmo que asistiré»</b> para avisarnos que irás: así tu asesor sabe que cuenta contigo.</p>' : ''}${inmuebleOcupado ? '<p style="margin:0 0 12px"><b>Inmueble ocupado:</b> tu visita sigue confirmada. Si recibes un aviso para elegir otra hora, no vayas a la hora anterior. Revisa tu correo antes de salir.</p>' : ''}${enlaces}${cita.token_cliente ? `<p style="font-size:14px;margin:12px 0 0">¿Necesitas cambiarla o cancelarla? <a href="https://citas.patrimonios.co/visita/${cita.token_cliente}">Ver, cambiar o cancelar mi visita</a>.</p>` : ''}<p style="font-size:13px;margin:12px 0 0">Puedes añadir el archivo adjunto a tu calendario.</p>${cita.token_cliente && !reagendada ? `<p style="font-size:12.5px;margin:14px 0 0;color:#63707a">¿Quieres recibir información de inmuebles similares a este? <a href="https://citas.patrimonios.co/visita/${cita.token_cliente}?accion=similares" style="color:#63707a">Da clic aquí</a>.</p>` : ''}`,
   });
 
   let password: string | null = null;
@@ -454,7 +454,7 @@ Deno.serve(async (req) => {
   });
 
   try {
-    const transporte = nodemailer.createTransport({
+    const transporte = crearTransporte({
       host: config.correo_smtp_host,
       port: config.correo_smtp_puerto || 587,
       secure: config.correo_smtp_seguridad === 'ssl',

@@ -123,6 +123,13 @@ function matches(row) {
   if (search && !haystack.includes(search)) return false;
   if (from && (!dateIso || dateIso < from)) return false;
   if (to && (!dateIso || dateIso > to)) return false;
+  // Periodo rápido (por defecto los últimos 3 meses): solo cuenta si no se eligieron fechas a mano. Se mide por la fecha en que llegó el correo.
+  const meses = Number($('#ae-periodo').value);
+  if (!from && !to && meses > 0) {
+    const recibido = dateValue(row.recibido) || date;
+    const limite = new Date(); limite.setMonth(limite.getMonth() - meses);
+    if (recibido && recibido < limite) return false;
+  }
   return true;
 }
 
@@ -150,7 +157,7 @@ function showDetail(row) {
   const dialog = $('#ae-detalle'); if (typeof dialog.showModal === 'function') dialog.showModal(); else dialog.setAttribute('open', '');
 }
 
-function resetFilters() { $('#ae-filtro').value = 'todas'; $('#ae-busqueda').value = ''; $('#ae-desde').value = ''; $('#ae-hasta').value = ''; renderList(); }
+function resetFilters() { $('#ae-filtro').value = 'todas'; $('#ae-busqueda').value = ''; $('#ae-desde').value = ''; $('#ae-hasta').value = ''; $('#ae-periodo').value = '3'; renderList(); }
 function loadRows(source, name) { state.rows = readRows(source, name).map(normalize); renderMetrics(); $('#ae-dashboard').hidden = false; $('#ae-vacio').hidden = true; $('#ae-limpiar').disabled = false; $('#ae-file-status').textContent = `${state.rows.length} conversaciones cargadas desde ${name}.`; renderList(); }
 
 
@@ -171,6 +178,7 @@ const PLANTILLA = `<div class="ae-raiz">
       <section class="ae-toolbar ae-card" aria-label="Filtros">
         <label>Ver<select id="ae-filtro"><option value="todas">Todas</option><option value="citaciones">Citaciones</option><option value="no-citaciones">No son citaciones</option><option value="indeterminadas">Por confirmar</option><option value="sin-asociar">Sin inmueble asociado</option><option value="adjuntos">Con adjuntos</option><option value="pdf">Con PDF en Drive</option></select></label>
         <label class="ae-search">Buscar<input id="ae-busqueda" type="search" placeholder="Conjunto, inmueble, asunto o remitente"></label>
+        <label>Periodo<select id="ae-periodo"><option value="1">Último mes</option><option value="3" selected>Últimos 3 meses</option><option value="6">Últimos 6 meses</option><option value="12">Último año</option><option value="0">Todo lo cargado</option></select></label>
         <label>Desde<input id="ae-desde" type="date"></label><label>Hasta<input id="ae-hasta" type="date"></label>
         <button id="ae-restablecer" class="ae-btn ae-btn-quiet" type="button">Quitar filtros</button>
       </section>
@@ -184,7 +192,7 @@ export function renderAsambleas({ el }) {
   state.rows = []; state.filtered = [];
   el.innerHTML = PLANTILLA;
   $('#ae-file').addEventListener('change', async (event) => { const file = event.target.files[0]; if (!file) return; try { loadRows(await file.text(), file.name); } catch (error) { $('#ae-file-status').textContent = `No se pudo leer el archivo: ${error.message}`; } });
-  ['ae-filtro', 'ae-busqueda', 'ae-desde', 'ae-hasta'].forEach((id) => $(`#${id}`).addEventListener('input', renderList));
+  ['ae-filtro', 'ae-busqueda', 'ae-periodo', 'ae-desde', 'ae-hasta'].forEach((id) => $(`#${id}`).addEventListener('input', renderList));
   $('#ae-restablecer').addEventListener('click', resetFilters);
   $('#ae-limpiar').addEventListener('click', () => { state.rows = []; state.filtered = []; $('#ae-dashboard').hidden = true; $('#ae-vacio').hidden = false; $('#ae-limpiar').disabled = true; $('#ae-file').value = ''; $('#ae-file-status').textContent = 'Aún no has cargado resultados.'; });
   $('#ae-cerrar').addEventListener('click', () => $('#ae-detalle').close());

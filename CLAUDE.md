@@ -34,6 +34,7 @@ SaaS). Reemplaza un sistema legado en Google Calendar + Apps Script + Sheets. `P
 - Visita, arrendatario, reubicación, nueva hora -> `aplicacion/js/arrendatario.js` + `portal-visita`.
 - Empresa, sedes, correo, IA, reuniones, accesos, importar -> `aplicacion/js/administracion.js` o módulo `admin-*.js`.
 - Encuesta, opinión, informe del propietario -> `opinion.js` / `propietario.js` + función `enviar-*` relacionada.
+- WhatsApp (bot, bandeja, interruptor, fuera de cobertura) -> `whatsapp-webhook`/`whatsapp-enviar`/`_shared/bot-ia.ts` + `whatsapp-bandeja.js` + `docs/PLAN-BOT-WHATSAPP.md`.
 - Soporte, tickets, notificaciones, fallos -> `tickets.js`, `soporte.js`, `soporte-comun/`, `fallos-*.js`.
 - Correos que no llegan o destinatario equivocado -> función `enviar-*`/`avisar-*` + `_shared/marca-correo.ts` + `correo_modo_pruebas`.
 - Dato que no guarda, permisos o cruce de citas -> `sql/` correspondiente, RPC, grants y RLS antes del frontend.
@@ -64,7 +65,8 @@ SaaS). Reemplaza un sistema legado en Google Calendar + Apps Script + Sheets. `P
   `npx --no-install supabase functions deploy <funciones> --project-ref ykiuuxludyonkhywtmgu --use-api`
   y añadir `--no-verify-jwt` SOLO a las públicas: enviar-correo-cita, enviar-correo-propietario,
   enviar-solicitud-propietario, enviar-encuesta-cliente, recuperar-contrasena, portal-visita, calendario-ics,
-  enviar-codigo-verificacion, filtrar-opiniones, enviar-encuestas-pendientes, enviar-resumen-propietarios, enviar-radicacion-cliente, avisar-encuesta-respondida, avisar-demanda, registrar-fallo, avisar-captacion. Las demás (incl. crear-videollamada) llevan JWT.
+  enviar-codigo-verificacion, filtrar-opiniones, enviar-encuestas-pendientes, enviar-resumen-propietarios, enviar-radicacion-cliente, avisar-encuesta-respondida, avisar-demanda, registrar-fallo, avisar-captacion, whatsapp-webhook, registrar-lead (secreto `LEADS_SECRET`), recibir-pendiente-correo (secreto `PENDIENTES_CORREO_SECRETO`). Las demás (incl. crear-videollamada) llevan JWT.
+- Aprobar correos sin gastar Netlify: `npm run aprobar` (o doble clic en `Aprobar-correos-en-local.bat`; `npm run aprobar:celular` para abrirlos desde el celular). Enciende el secreto `ENLACES_PRUEBAS_URL`, arranca el servidor local y lo apaga solo al cerrar con Ctrl+C. Solo reescribe correos de pruebas. Toda función nueva debe crear su transporte con `crearTransporte` (`_shared/transporte-correo.ts`), no con `nodemailer` directo. Desplegar desde un agente exige `--yes` y el permiso de Felipe.
 - Orden de salida cuando cambian imágenes de correos: primero push a `main` (Netlify publica `/correo/`), después desplegar funciones.
 - SQL: archivos en `sql/NNN-descripcion.sql`; si se aplica directo en Supabase, dejar el archivo de referencia.
 

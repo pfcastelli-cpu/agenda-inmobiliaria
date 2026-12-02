@@ -7,6 +7,7 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { bloqueCaptacion, marcaCorreo } from '../_shared/marca-correo.ts';
 import { botonCorreo, botonesCorreo, correoBase, type BotonCorreo } from '../_shared/plantilla-correo.ts';
 import { botonConfirmarAsistencia, correoVisita, enlaceVisita } from '../_shared/visita-correo.ts';
+import { correoLead } from '../_shared/lead-correo.ts';
 import { correoNegociacion, type TipoCorreoNegociacion } from '../_shared/negociacion-correo.ts';
 import { construirHtml as htmlRadicacionCliente, htmlAsesor as htmlRadicacionAsesor } from '../_shared/radicacion-correo.ts';
 
@@ -28,7 +29,7 @@ Deno.serve(async (req) => {
 
   let body: Record<string, unknown> = {};
   try { body = await req.json(); } catch { /* sin cuerpo */ }
-  const sel = 'empresa_id, imagen_correo_url, logo_url, color_principal, color_accion, contacto_empresa, correo_contacto, telefono, nombre_comercial, dominio_publico, correo_remitente_nombre, empresa:agenda_empresas(slug, nombre)';
+  const sel = 'empresa_id, imagen_correo_url, logo_url, color_principal, color_accion, contacto_empresa, correo_contacto, telefono, nombre_comercial, dominio_publico, plantilla_enlace_inmueble, correo_remitente_nombre, empresa:agenda_empresas(slug, nombre)';
   const consulta = admin.from('agenda_configuracion').select(sel);
   const { data: configs } = await (body.empresa_id ? consulta.eq('empresa_id', String(body.empresa_id)) : consulta).limit(20);
   const lista = (configs || []).map((c: Record<string, unknown>) => ({ id: c.empresa_id, nombre: String((c.empresa as Record<string, unknown> | null)?.nombre || c.nombre_comercial || 'Empresa') }));
@@ -157,5 +158,10 @@ Deno.serve(async (req) => {
     { grupo: 'Asesor', nombre: 'Aviso: tu cliente quiere avanzar (radicación)', cuando: 'Al mismo tiempo que se le envía el correo de estudio al cliente. Trae botones para llamarlo, escribirle por WhatsApp o correo.', para: 'Asesor', asunto: 'Radicación enviada a María Gómez · Inmueble 1234',
       html: htmlRadicacionAsesor(marca, dRad, { asesorNombre: 'Andrés Gil', clienteNombre: 'María Gómez', clienteEmail: 'maria@correo.com', clienteTel: '300 123 4567', clienteWa: '573001234567', modoPruebas: false, real: T, limite: 'miércoles, 18 de noviembre, 3:00 p. m.' }) },
   );
+  const lead = correoLead({
+    config, marca, nombre: 'MARÍA GÓMEZ', whatsapp: '573001112233', modoPruebas: false, destinatarioReal: T,
+    inmueble: { numero: 1234, ciudad: 'Chía', barrio: 'Centro', tipo_inmueble: 'apartamento', tipo_oferta: 'arriendo', habitaciones: 3, banos: 2, parqueaderos: 1, valor_canon: 2400000 },
+  });
+  correos.push({ grupo: 'Cliente', nombre: 'Lead de portal: agenda tu visita', cuando: 'Cuando alguien pide información por Ciencuadras, Metrocuadrado o Fincaraíz (llega por la hoja «Contactos» y la función registrar-lead). Solo sale si el inmueble se identificó con seguridad.', para: 'Cliente', asunto: lead.asunto, html: lead.html });
   return json({ ok: true, empresas: lista, empresa_usada: config?.empresa_id || null, correos });
 });

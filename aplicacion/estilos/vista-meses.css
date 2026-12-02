@@ -1,0 +1,78 @@
+/* Vista por meses (Por atender / Asambleas). Sin colores fijos de marca: sale de las variables --v-* y --empresa-*.
+   Color por mes: tono propio (categoría) con luminosidad distinta en claro y oscuro. El TEXTO siempre usa --v-text;
+   el color solo va en borde, chip y fondo suave, así el contraste no depende del mes. Rojo queda reservado a «vencido». */
+#visita-app .vm {
+  --mes-1: light-dark(oklch(.52 .12 80), oklch(.82 .11 80));
+  --mes-2: light-dark(oklch(.55 .15 50), oklch(.8 .12 50));
+  --mes-3: light-dark(oklch(.52 .16 350), oklch(.8 .11 350));
+  --mes-4: light-dark(oklch(.5 .16 320), oklch(.8 .11 320));
+  --mes-5: light-dark(oklch(.5 .17 290), oklch(.8 .11 290));
+  --mes-6: light-dark(oklch(.5 .17 262), oklch(.8 .11 262));
+  --mes-7: light-dark(oklch(.52 .12 235), oklch(.82 .1 235));
+  --mes-8: light-dark(oklch(.52 .1 170), oklch(.82 .1 170));
+  --mes-9: light-dark(oklch(.5 .12 125), oklch(.82 .11 125));
+  --mes-10: light-dark(oklch(.52 .12 65), oklch(.82 .11 65));
+  --mes-11: light-dark(oklch(.5 .1 205), oklch(.82 .1 205));
+  --mes-12: light-dark(oklch(.5 .13 150), oklch(.82 .11 150));
+  margin-top: 14px;
+}
+#visita-app .vm-barra { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 12px; align-items: end; padding: 12px; border: 1px solid var(--v-line); border-radius: 14px; background: var(--v-surface); }
+#visita-app .vm-barra .vm-campo { display: grid; gap: 5px; font-size: 13px; font-weight: 600; margin: 0; color: var(--v-text); }
+#visita-app .vm-barra .vm-buscar { grid-column: span 2; }
+#visita-app .vm-barra .vm-inm { grid-column: span 2; }
+#visita-app .vm-barra .v-input { margin: 0; }
+#visita-app .vm-limpiar { justify-self: start; }
+#visita-app .vm-conteo { margin: 8px 2px 4px; font-size: 13px; color: var(--v-muted); }
+
+#visita-app .vm-mes { --c: var(--v-blue); margin-top: 14px; border: 0; }
+#visita-app .vm-mes[data-m="1"] { --c: var(--mes-1); } #visita-app .vm-mes[data-m="2"] { --c: var(--mes-2); }
+#visita-app .vm-mes[data-m="3"] { --c: var(--mes-3); } #visita-app .vm-mes[data-m="4"] { --c: var(--mes-4); }
+#visita-app .vm-mes[data-m="5"] { --c: var(--mes-5); } #visita-app .vm-mes[data-m="6"] { --c: var(--mes-6); }
+#visita-app .vm-mes[data-m="7"] { --c: var(--mes-7); } #visita-app .vm-mes[data-m="8"] { --c: var(--mes-8); }
+#visita-app .vm-mes[data-m="9"] { --c: var(--mes-9); } #visita-app .vm-mes[data-m="10"] { --c: var(--mes-10); }
+#visita-app .vm-mes[data-m="11"] { --c: var(--mes-11); } #visita-app .vm-mes[data-m="12"] { --c: var(--mes-12); }
+#visita-app .vm-mes[data-tipo="vencido"] { --c: var(--v-red); }
+#visita-app .vm-mes[data-tipo="sin_fecha"] { --c: var(--v-muted); }
+#visita-app .vm-mes[data-tipo="pasado"] { --c: var(--v-muted); }
+
+#visita-app .vm-mes-cab { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 14px; cursor: pointer; list-style: none;
+  color: var(--v-text); border: 1px solid var(--v-line); border-left: 8px solid var(--c); border-radius: 12px;
+  background: color-mix(in srgb, var(--c) 14%, var(--v-surface)); }
+#visita-app .vm-mes-cab::-webkit-details-marker { display: none; }
+#visita-app .vm-mes-cab::after { content: '▾'; margin-left: auto; color: var(--v-muted); order: 1; }
+#visita-app .vm-mes:not([open]) .vm-mes-cab::after { content: '▸'; }
+#visita-app .vm-mes[data-tipo="actual"] .vm-mes-cab { outline: 2px solid var(--c); outline-offset: 1px; }
+#visita-app .vm-mes-nombre { font: 700 17px/1.2 "Bricolage Grotesque", system-ui, sans-serif; }
+#visita-app .vm-mes-cuenta { font-size: 13px; color: var(--v-muted); }
+#visita-app .vm-mes-resumen { order: 2; flex-basis: 100%; font-size: 13px; color: var(--v-text); }
+#visita-app .vm-chip { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; border: 1px solid var(--c); background: color-mix(in srgb, var(--c) 20%, var(--v-surface)); color: var(--v-text); }
+#visita-app .vm-chip-vencido { background: var(--v-redbg); color: var(--v-red); border-color: var(--v-red); }
+
+#visita-app .vm-tarjetas { display: grid; gap: 10px; margin-top: 10px; }
+#visita-app .vm-tarjeta { --c: var(--v-blue); border: 1px solid var(--v-line); border-left: 5px solid var(--c); border-radius: 12px; padding: 12px 14px; background: var(--v-surface); color: var(--v-text); }
+#visita-app .vm-tarjeta[data-est="vencido"] { --c: var(--v-red); }
+#visita-app .vm-tarjeta[data-est="resuelto"] { --c: var(--v-green); }
+#visita-app .vm-tarjeta[data-est="descartado"] { --c: var(--v-muted); }
+#visita-app .vm-tarjeta-cab { display: flex; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; align-items: baseline; }
+#visita-app .vm-tarjeta h4 { margin: 0; font-size: 16px; }
+#visita-app .vm-estado { font-size: 13px; font-weight: 600; color: var(--v-text); }
+#visita-app .vm-estado[data-est="vencido"] { color: var(--v-red); }
+#visita-app .vm-datos { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 4px 16px; margin: 8px 0 0; font-size: 13.5px; }
+#visita-app .vm-datos dt { font-size: 12px; color: var(--v-muted); }
+#visita-app .vm-datos dd { margin: 0 0 4px; }
+#visita-app .vm-etiqueta { display: inline-block; padding: 1px 8px; border-radius: 6px; font-size: 12px; font-weight: 700; border: 1px solid var(--v-line); margin-right: 6px; }
+#visita-app .vm-etiqueta[data-k="SEGURA"] { background: var(--v-greenbg); color: var(--v-green); border-color: var(--v-green); }
+#visita-app .vm-etiqueta[data-k="ACUERDO"], #visita-app .vm-etiqueta[data-k="PRORROGA"] { background: var(--v-amberbg); color: var(--v-amber); border-color: var(--v-amber); }
+#visita-app .vm-etiqueta[data-k="EXTEMPORANEA"], #visita-app .vm-etiqueta[data-k="REVISAR"] { background: var(--v-redbg); color: var(--v-red); border-color: var(--v-red); }
+#visita-app .vm-acciones { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+#visita-app .vm-loc { margin-top: 10px; border-top: 1px dashed var(--v-line); padding-top: 8px; font-size: 13.5px; }
+#visita-app .vm-loc summary { cursor: pointer; font-weight: 600; }
+#visita-app .vm-loc ul { margin: 6px 0; padding-left: 0; list-style: none; display: grid; gap: 4px; }
+#visita-app .vm-loc li { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+#visita-app .vm-loc form { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+#visita-app .vm-loc form .v-input { flex: 1 1 220px; margin: 0; }
+
+@media (max-width: 640px) {
+  #visita-app .vm-barra { grid-template-columns: 1fr 1fr; }
+  #visita-app .vm-barra .vm-buscar, #visita-app .vm-barra .vm-inm { grid-column: 1 / -1; }
+}

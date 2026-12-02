@@ -6,7 +6,7 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { encabezadoImagen, marcaCorreo, pieContacto, type MarcaCorreo } from '../_shared/marca-correo.ts';
 import { correoBase, botonesCorreo, filaCorreo } from '../_shared/plantilla-correo.ts';
-import nodemailer from 'npm:nodemailer@6.9.16';
+import { crearTransporte } from '../_shared/transporte-correo.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -63,7 +63,7 @@ Deno.serve(async (req) => {
   if (!config?.correo_smtp_host || !config.correo_remitente_email || !password) return json({ ok: true, enviado: false, motivo: 'El correo de la empresa no está configurado.' });
   const modoPruebas = config.correo_modo_pruebas !== false;
   const marca = marcaCorreo(config as Cfg);
-  const transporte = nodemailer.createTransport({
+  const transporte = crearTransporte({
     host: config.correo_smtp_host, port: config.correo_smtp_puerto || 587, secure: config.correo_smtp_seguridad === 'ssl',
     auth: { user: config.correo_smtp_usuario || config.correo_remitente_email, pass: password as string },
   });

@@ -432,7 +432,10 @@ async function confirmarCita() {
   });
   state.enviando = false;
   if (error) {
-    const aviso = esChoqueDeHorario(error) ? AVISO_HORARIO_TOMADO : mensajeAmigable(error, 'No se pudo agendar la visita. Elige otro horario e inténtalo de nuevo.');
+    console.error('agenda_agendar_cita_publica falló:', error);
+    // Solo en el servidor local se agrega el detalle técnico al aviso, para poder diagnosticar; el público nunca lo ve.
+    const detalleLocal = window.location.hostname === 'localhost' ? ` [Detalle solo en servidor local: ${error.message || error.code || 'sin mensaje'}]` : '';
+    const aviso = esChoqueDeHorario(error) ? AVISO_HORARIO_TOMADO : mensajeAmigable(error, 'No se pudo agendar la visita. Elige otro horario e inténtalo de nuevo.') + detalleLocal;
     state.duplicadosRevisados = false;
     // El horario pudo dejar de estar disponible; recargamos la lista y conservamos el aviso.
     cargarHorarios(aviso);

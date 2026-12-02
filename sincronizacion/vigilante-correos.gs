@@ -163,6 +163,7 @@ function corridaInterna_() {
   // de las conversaciones (prórrogas, cambios, cancelaciones) y con lo que sobre, el resumen de cada correo.
   const iaEstado = { iaEnCorrida: 0 };
   const hilosAnalizados = actualizarHilos_(hoja, t0, iaEstado);
+  try { enviarHilosAApp_(); } catch (e) { Logger.log('Pendientes: ' + e); }
   const resumidos = enriquecerConIA_(hoja, t0, iaEstado);
 
   anotarCobertura_(resumenCobertura);
@@ -443,6 +444,7 @@ function consultaGmail_(desdeFecha) {
     'OR "dar por terminado" OR entrega OR entregar OR entregamos OR asamblea OR convocatoria OR captación OR captacion OR consignación OR consignacion)';
   const excluir = '-from:(ciencuadras.com OR metrocuadrado.com OR fincaraiz.com.co OR properati.com.co OR calendar-notification@google.com OR noreply OR no-reply ' +
     'OR mailer-daemon OR notificaciones@sedisolutions.co OR paxzu.co) ' +
+    '-subject:("cuenta de cobro" OR "cuentas de cobro" OR "estado de cuenta" OR extracto OR boletín OR boletin OR newsletter OR "informe de gestión" OR "informe de gestion") ' +
     '-subject:(invitación OR invitacion OR "Citas Bogotá" OR "Citas Barranquilla" OR "Citas Medellín" OR "confirmación de cita" OR "recordatorio de cita" OR "cita cancelada") -in:chats';
   return 'after:' + desdeFecha + ' ' + palabras + ' ' + excluir;
 }
@@ -453,6 +455,8 @@ function esAutomatico_(de, asunto) {
   if (/(no-?reply|mailer-daemon|postmaster|notificaciones@sedisolutions|calendar-notification|apps-scripts-notifications|gemini-notes|ciencuadras|metrocuadrado|fincaraiz|properati|paxzu)/.test(d)) return true;
   if (/^\s*(invitaci[oó]n( actualizada)?|cita cancelada|aceptado|rechazado|evento cancelado|actualizaci[oó]n del evento)\s*:/i.test(asunto)) return true;
   if (/\bcitas (bogot|barranquilla|medell)|confirmaci[oó]n de cita|recordatorio de cita/i.test(asunto)) return true;
+  // Cobros, extractos y boletines de administradoras: mencionan «entrega» o «asamblea» pero no son un caso.
+  if (/cuentas? de cobro|estado de cuenta|extracto|bolet[ií]n|newsletter|informe de gesti[oó]n/i.test(asunto)) return true;
   // Avisos que generan nuestros propios scripts (ruteador, bot de WhatsApp): no son correos de personas.
   if (/alerta: nuevos correos|cliente pregunt[oó] por inmueble|ruteo autom/i.test(asunto)) return true;
   return false;
@@ -1272,4 +1276,89 @@ function exportarNoRenovaciones() {
 /** Caso suelto: Mirador de San Luis 1003 (la búsqueda general trajo solo alertas). */
 function exportarMirador() {
   exportarAdjuntosCasos([['Mirador 1003', 'solicitudes@patrimonios.co', '(from:contabilidad@datasafecolombia.com OR to:contabilidad@datasafecolombia.com) after:2026/09/01']]);
+}
+
+/* ---- Envío de terminaciones y entregas a la app («Por atender») ----
+ * Manda cada hilo ya analizado a la función `recibir-pendiente-correo` (sql/111). Propiedades del script:
+ * PENDIENTES_EDGE_URL y PENDIENTES_EDGE_SECRETO (si faltan, usa ASAMBLEAS_EDGE_URL / ASAMBLEAS_EDGE_SECRETO). Si no hay ninguna, no hace nada.
+ * Reglas para no meter ruido:
+ *  - Sin código de inmueble, sin contrato y sin texto de inmueble: no se envía (no hay a quién asignarlo).
+ *  - Hilos ya cerrados hace más de 30 días: no se envían (quedan solo en la hoja).
+ *  - Estado SIN DEFINIR, sin fecha, o con una fecha absurda (pasada de hace más de un año o a más de 18 meses): van a «Por confirmar».
+ *  - Etiqueta: PRORROGA si el hilo es una prórroga; EXTEMPORANEA si el aviso llegó con menos de 90 días de anticipación (Ley 820);
+ *    SEGURA si la entrega cae a ±5 días del vencimiento del contrato (según la hoja de arrendados); ACUERDO si no coincide.
+ *    Si no se conoce el vencimiento no se pone etiqueta (no se adivina). */
+function fechaIsoDeTexto_(v) {
+  if (v instanceof Date && !isNaN(v)) return Utilities.formatDate(v, 'America/Bogota', 'yyyy-MM-dd');
+  const t = String(v || '');
+  let m = t.match(/(20\d{2})[-\/](\d{1,2})[-\/](\d{1,2})/);
+  if (m) return m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
+  m = t.match(/(\d{1,2})[-\/](\d{1,2})[-\/](20\d{2})/);
+  if (m) return m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+  return '';
+}
+
+function diasEntreIso_(a, b) {
+  return Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
+}
+
+function enviarHilosAApp_() {
+  const props = PropertiesService.getScriptProperties();
+  const url = props.getProperty('PENDIENTES_EDGE_URL') || props.getProperty('ASAMBLEAS_EDGE_URL') || '';
+  const secreto = props.getProperty('PENDIENTES_EDGE_SECRETO') || props.getProperty('ASAMBLEAS_EDGE_SECRETO') || '';
+  if (!url || !secreto) return 0;
+  const hojaH = hojaHilos_();
+  const n = hojaH.getLastRow();
+  if (n < 2) return 0;
+  const hoy = Utilities.formatDate(new Date(), 'America/Bogota', 'yyyy-MM-dd');
+  const idx = indiceArrendados_();
+  const items = [];
+  hojaH.getRange(2, 1, n - 1, COLUMNAS_HILOS.length).getValues().forEach(function (f) {
+    const estado = String(f[9] || '');
+    const final = ESTADOS_HILO_FINALES.indexOf(estado) > -1;
+    const cod = String(f[4] || '').replace(/\D/g, '');
+    const contrato = String(f[5] || '').trim();
+    const inmuebleTxt = String(f[3] || '').trim();
+    if (!cod && !contrato && !inmuebleTxt) return;
+    const cambio = fechaIsoDeTexto_(f[16]) || fechaIsoDeTexto_(f[14]);
+    if (final && cambio && diasEntreIso_(cambio, hoy) > 30) return;
+    const fecha = fechaIsoDeTexto_(f[10]);
+    const primer = fechaIsoDeTexto_(f[7]);
+    const info = (contrato && idx.porContrato[normalizarContrato_(contrato)]) || null;
+    const vence = info ? fechaIsoDeTexto_(info.vence) : '';
+    let clasificacion = '';
+    if (estado === 'PRORROGA') clasificacion = 'PRORROGA';
+    else if (fecha && primer && diasEntreIso_(primer, fecha) < 90) clasificacion = 'EXTEMPORANEA';
+    else if (fecha && vence) clasificacion = Math.abs(diasEntreIso_(vence, fecha)) <= 5 ? 'SEGURA' : 'ACUERDO';
+    const fechaAbsurda = fecha && (diasEntreIso_(hoy, fecha) < -365 || diasEntreIso_(hoy, fecha) > 548);
+    const porConfirmar = !final && (estado === 'SIN DEFINIR' || !fecha || fechaAbsurda);
+    if (fechaAbsurda && !final) clasificacion = 'REVISAR';
+    const tipo = estado === 'ENTREGA PROGRAMADA' || estado === 'ENTREGADO' ? 'entrega' : 'terminacion';
+    items.push({
+      tipo: tipo,
+      clave: 'hilo:' + String(f[0]),
+      numero_inmueble: cod || (info ? String(info.cod || '').replace(/\D/g, '') : ''),
+      titulo: (tipo === 'entrega' ? 'Entrega ' : 'Terminación ') + (inmuebleTxt || (cod ? 'inmueble ' + cod : contrato)),
+      detalle: String(f[11] || '').substring(0, 400),
+      fecha_limite: fechaAbsurda ? '' : fecha,
+      cerrar: final,
+      nota_cierre: final ? 'El correo indica: ' + estado.toLowerCase() + '.' : '',
+      datos: {
+        direccion: info ? info.direccion : '', contrato: contrato, clasificacion: clasificacion, estado_correo: estado,
+        fecha_aviso: primer, fecha_vencimiento_contrato: vence, enlace_hoja: String(f[13] || ''), por_confirmar: porConfirmar,
+      },
+    });
+  });
+  let enviados = 0;
+  for (let i = 0; i < items.length; i += 100) {
+    try {
+      const res = UrlFetchApp.fetch(url, {
+        method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+        headers: { 'x-pendientes-secreto': secreto }, payload: JSON.stringify({ items: items.slice(i, i + 100) }),
+      });
+      if (res.getResponseCode() >= 200 && res.getResponseCode() < 300) enviados += Math.min(100, items.length - i);
+      else Logger.log('Pendientes: la app respondió ' + res.getResponseCode() + ' ' + res.getContentText().substring(0, 200));
+    } catch (e) { Logger.log('Pendientes: no se pudo enviar (' + e + ')'); }
+  }
+  return enviados;
 }

@@ -7,7 +7,7 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { encabezadoImagen, marcaCorreo, pieContacto, type MarcaCorreo } from '../_shared/marca-correo.ts';
 import { correoBase } from '../_shared/plantilla-correo.ts';
-import nodemailer from 'npm:nodemailer@6.9.16';
+import { crearTransporte } from '../_shared/transporte-correo.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -122,7 +122,7 @@ ${t.descripcion ? `<p style="margin:0;padding:12px 14px;background:#f4f4f4;borde
     : `<p style="margin:0 0 10px">Tu ticket «<b>${esc(t.titulo)}</b>» ahora está <b>${esc(ESTADOS[t.estado] || t.estado)}</b>.</p>
 ${textoMensaje ? `<p style="margin:0;padding:12px 14px;background:#f4f4f4;border-radius:10px;white-space:pre-wrap">${esc(textoMensaje)}</p>` : ''}${cierre}`;
 
-  const transporte = nodemailer.createTransport({
+  const transporte = crearTransporte({
     host: config.correo_smtp_host,
     port: config.correo_smtp_puerto || 587,
     secure: config.correo_smtp_seguridad === 'ssl',

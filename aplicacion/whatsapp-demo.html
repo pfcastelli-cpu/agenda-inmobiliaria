@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WhatsApp · demostración</title>
+  <link rel="stylesheet" href="/estilos/agenda.css">
+  <style>
+    html,body{margin:0;background:#f4f4f4;font-family:'Hanken Grotesk',system-ui,sans-serif}
+    #demo{max-width:1200px;margin:0 auto;padding:16px}
+    .demo-aviso{background:#fff3c4;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:14px}
+    #v-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111b21;color:#fff;padding:10px 18px;border-radius:10px;display:none;z-index:9}
+  </style>
+</head>
+<body>
+  <div id="demo">
+    <p class="demo-aviso"><strong>Demostración con datos inventados.</strong> Nada de esto se guarda ni se envía: sirve para ver cómo queda la pantalla de WhatsApp. Puedes escribir, pausar la IA y abrir «Ajustes e interruptor».</p>
+    <main id="v-main"></main>
+    <div id="v-toast" role="status"></div>
+  </div>
+  <script type="module" src="/js/whatsapp-demo.js"></script>
+</body>
+</html>

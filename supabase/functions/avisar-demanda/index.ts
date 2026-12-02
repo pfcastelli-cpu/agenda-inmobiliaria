@@ -7,7 +7,7 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { marcaCorreo, type MarcaCorreo } from '../_shared/marca-correo.ts';
 import { correoBase } from '../_shared/plantilla-correo.ts';
-import nodemailer from 'npm:nodemailer@6.9.16';
+import { crearTransporte } from '../_shared/transporte-correo.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -105,7 +105,7 @@ Deno.serve(async (req) => {
     const { data: password } = config?.correo_smtp_host ? await admin.rpc('agenda_obtener_password_correo', { p_empresa_id: e.empresa_id }) : { data: null };
     if (!config?.correo_smtp_host || !config.correo_remitente_email || !password) continue;
     const modoPruebas = config.correo_modo_pruebas !== false;
-    const transporte = nodemailer.createTransport({ host: config.correo_smtp_host, port: config.correo_smtp_puerto || 587, secure: config.correo_smtp_seguridad === 'ssl', auth: { user: config.correo_smtp_usuario || config.correo_remitente_email, pass: password as string } });
+    const transporte = crearTransporte({ host: config.correo_smtp_host, port: config.correo_smtp_puerto || 587, secure: config.correo_smtp_seguridad === 'ssl', auth: { user: config.correo_smtp_usuario || config.correo_remitente_email, pass: password as string } });
     const marca = marcaCorreo(config as Fila);
     const dominio = String(config.dominio_publico || 'citas.patrimonios.co').replace(/[^a-zA-Z0-9.-]/g, '');
     const asunto = nuevas.some((x: { nivel: string }) => x.nivel === 'urgente')

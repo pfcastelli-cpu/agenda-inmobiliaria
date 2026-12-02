@@ -23,7 +23,7 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { marcaCorreo, type MarcaCorreo } from '../_shared/marca-correo.ts';
 import { correoVisita } from '../_shared/visita-correo.ts';
 import { registrarFallo } from '../_shared/fallos.ts';
-import nodemailer from 'npm:nodemailer@6.9.16';
+import { crearTransporte } from '../_shared/transporte-correo.ts';
 import { calcularVencimiento, horasUltimoRecordatorio, correoClienteNuevoHorario, correoClienteRecordatorio, formatearMomento, MAX_DIAS_PAUSA, requiereLlamada, type MotivoReubicacion } from '../_shared/reubicacion.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
@@ -198,7 +198,7 @@ async function enviarCorreos(
     ? ['(este inmueble no tiene correo de arrendatario registrado)'] : [];
   if (!destinos.length) return;
   const remitente = config.correo_remitente_nombre || config.nombre_comercial || 'Agenda de citas';
-  const transporte = nodemailer.createTransport({
+  const transporte = crearTransporte({
     host: config.correo_smtp_host,
     port: config.correo_smtp_puerto || 587,
     secure: config.correo_smtp_seguridad === 'ssl',

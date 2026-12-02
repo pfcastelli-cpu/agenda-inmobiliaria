@@ -3,6 +3,8 @@
 // Los pendientes que salen de los portales NO se cierran a mano: los cierra el sistema cuando el
 // siguiente Excel ya no muestra el problema.
 import { leerExcelPortal, compararPortal, disponiblesSinCodigo, PORTALES } from './portales-logica.js';
+import { montarVistaMeses, hoyBogota, diasEntre, fechaLarga } from './vista-meses.js';
+import { montarLocativas, reiniciarLocativas } from './locativas.js';
 
 const TIPOS = {
   publicar: 'Publicar', despublicar: 'Despublicar', revisar_codigo: 'Publicación sin código en Sedi', revisar_precio: 'Precio distinto',
@@ -12,10 +14,10 @@ const ESTADOS = { abierto: 'Abierto', en_proceso: 'En proceso', cerrado: 'Resuel
 // Cada cuántos días hay que volver a cargar los Excel antes de avisar que están viejos.
 const DIAS_MAX_SIN_CARGA = 8;
 
-const ui = { sub: 'lista', estado: 'abiertos', tipo: 'all', texto: '', cargas: {}, analisis: {}, inmuebles: null, mensaje: '' };
+const TOPE_FILAS = 1500;
+const filtrosVacios = () => ({ texto: '', mes: '', anio: '', ciudad: '', inmueble: '', inmuebleTexto: '', inmuebleLibre: '' });
+const ui = { sub: 'lista', ver: 'abiertos', tipo: 'all', filtros: filtrosVacios(), cargas: {}, analisis: {}, inmuebles: null, mensaje: '' };
 
-const hoyBogota = () => new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10);
-const diasEntre = (isoA, isoB) => Math.round((Date.parse(isoB) - Date.parse(isoA)) / 86400000);
 const dinero = (n) => '$' + Math.round(Number(n) || 0).toLocaleString('es-CO');
 const nombrePortal = (p) => PORTALES[p]?.nombre || p || '';
 
@@ -34,26 +36,34 @@ function leerLocal(ctx) {
 }
 
 export function reiniciarPendientes() {
-  Object.assign(ui, { sub: 'lista', estado: 'abiertos', tipo: 'all', texto: '', cargas: {}, analisis: {}, inmuebles: null, mensaje: '' });
+  reiniciarLocativas();
+  Object.assign(ui, { sub: 'lista', ver: 'abiertos', tipo: 'all', filtros: filtrosVacios(), cargas: {}, analisis: {}, inmuebles: null, mensaje: '' });
+}
+
+/** Abre la lista ya filtrada por un tipo (el acceso directo «Asambleas» usa 'asamblea'; «Pendientes» usa 'all'). */
+export function fijarTipoPendientes(tipo) {
+  if (ui.tipo !== tipo) { ui.tipo = tipo; ui.sub = 'lista'; }
 }
 
 export async function renderPendientes(ctx) {
   const { el, rol } = ctx;
   const gestiona = rol === 'administrador' || rol === 'coordinador';
-  if (!gestiona) ui.sub = 'lista';
+  if (!gestiona && ui.sub === 'portales') ui.sub = 'lista';
   leerLocal(ctx);
   el.innerHTML = '<p class="v-muted">Cargando pendientes…</p>';
   if (ui.sub === 'lista') await pintarLista(ctx, gestiona);
+  else if (ui.sub === 'locativas') await pintarLocativas(ctx, gestiona);
   else await pintarPortales(ctx);
 }
 
 function cabecera(ctx, gestiona) {
   const { icon } = ctx;
-  return `<div class="v-top"><div><div class="v-eyebrow">Seguimiento</div><h2>Revisión de publicidad</h2></div></div>
-    ${gestiona ? `<div style="margin-top:6px;display:inline-flex;border:1px solid var(--v-line);border-radius:10px;overflow:hidden">
+  return `<div class="v-top"><div><div class="v-eyebrow">Seguimiento</div><h2>${ui.tipo === 'asamblea' ? 'Asambleas' : 'Por atender'}</h2></div></div>
+    <div style="margin-top:6px;display:inline-flex;border:1px solid var(--v-line);border-radius:10px;overflow:hidden">
       <button type="button" class="v-btn ${ui.sub === 'lista' ? 'v-primary' : 'v-quiet'}" style="border-radius:0" data-pend-sub="lista">${icon('list-checks')}Lista</button>
-      <button type="button" class="v-btn ${ui.sub === 'portales' ? 'v-primary' : 'v-quiet'}" style="border-radius:0" data-pend-sub="portales">${icon('upload')}Portales</button>
-    </div>` : ''}`;
+      <button type="button" class="v-btn ${ui.sub === 'locativas' ? 'v-primary' : 'v-quiet'}" style="border-radius:0" data-pend-sub="locativas">${icon('wrench')}Locativas y PQR</button>
+      ${gestiona ? `<button type="button" class="v-btn ${ui.sub === 'portales' ? 'v-primary' : 'v-quiet'}" style="border-radius:0" data-pend-sub="portales">${icon('upload')}Portales</button>` : ''}
+    </div>`;
 }
 
 function enlazarSub(ctx) {
@@ -87,70 +97,119 @@ function lineasGrupo(g, escape) {
   return `<p style="margin:6px 0 0;font-size:13.5px">${escape(f0.detalle)}</p>`;
 }
 
+/* ------------------------------ Locativas y PQR ------------------------------ */
+
+async function pintarLocativas(ctx, gestiona) {
+  const { el, supabase, empresaId, escape, refreshIcons } = ctx;
+  let inmuebles = [];
+  try { inmuebles = await cargarInmuebles(ctx); } catch { /* sin inventario no se puede elegir inmueble */ }
+  el.innerHTML = `${cabecera(ctx, gestiona)}<p class="v-note" style="margin-top:12px">Lo que le falta arreglar a un inmueble y las PQR. Es independiente de las entregas: aquí se anota por número de inmueble, esté o no por entregarse.</p><div id="loc-raiz"></div>`;
+  enlazarSub(ctx);
+  await montarLocativas(el.querySelector('#loc-raiz'), { supabase, empresaId, escape, inmuebles, recargar: () => renderPendientes(ctx).then(refreshIcons) });
+}
+
 /* ---------------------------------- Lista ---------------------------------- */
 
+const abiertoF = (f) => ['abierto', 'en_proceso'].includes(f.estado);
+const grupoAbierto = (g) => g.filas.some(abiertoF);
+/* Fecha que ordena la tarjeta: la del evento (entrega, asamblea) o el límite; entre las abiertas, la más próxima. */
+const grupoFecha = (g) => {
+  const abiertas = g.filas.filter(abiertoF).map((f) => f.fecha_limite).filter(Boolean).sort();
+  if (abiertas.length) return abiertas[0];
+  return g.filas.map((f) => f.fecha_limite).filter(Boolean).sort().pop() || null;
+};
+const PLURAL = { terminacion: ['terminación', 'terminaciones'], entrega: ['entrega', 'entregas'], asamblea: ['asamblea', 'asambleas'], publicar: ['por publicar', 'por publicar'], despublicar: ['por despublicar', 'por despublicar'], revisar_precio: ['precio por revisar', 'precios por revisar'], revisar_codigo: ['código por revisar', 'códigos por revisar'], respuesta: ['por responder', 'por responder'], otro: ['otro', 'otros'] };
+const resumenMes = (grupo) => {
+  const n = {};
+  for (const g of grupo.items) if (grupoAbierto(g)) n[g.tipo] = (n[g.tipo] || 0) + 1;
+  return Object.entries(n).map(([t, c]) => `${c} ${(PLURAL[t] || [t, t])[c === 1 ? 0 : 1]}`).join(' · ');
+};
+const BOTON_PROCESO = { asamblea: 'Poderes enviados', terminacion: 'Ya lo estoy gestionando', entrega: 'Ya lo estoy gestionando' };
+const BOTON_CERRAR = { asamblea: 'Asistí / ya se atendió', terminacion: 'Terminación resuelta', entrega: 'Inmueble recibido' };
+const DE_CORREO = ['asamblea', 'terminacion', 'entrega'];
+
 async function pintarLista(ctx, gestiona) {
-  const { el, supabase, empresaId, escape, icon, refreshIcons } = ctx;
-  let q = supabase.from('agenda_pendientes').select('*').eq('empresa_id', empresaId)
-    .order('fecha_limite', { ascending: true, nullsFirst: false }).order('creado_en', { ascending: false }).limit(500);
-  if (ui.estado === 'abiertos') q = q.in('estado', ['abierto', 'en_proceso']);
-  else if (ui.estado !== 'todos') q = q.eq('estado', ui.estado);
-  if (ui.tipo !== 'all') q = q.eq('tipo', ui.tipo);
-  const { data, error } = await q;
-  const hoy = hoyBogota();
-  const texto = ui.texto.trim().toLowerCase();
-  const filas = (data || []).filter((f) => !texto || `${f.titulo} ${f.detalle} ${f.responsable_nombre} ${f.numero_inmueble ?? ''}`.toLowerCase().includes(texto));
-  const grupos = agrupar(filas);
+  const { el, supabase, empresaId, escape, refreshIcons } = ctx;
+  const { data, error } = await supabase.from('agenda_pendientes').select('*').eq('empresa_id', empresaId)
+    .order('fecha_limite', { ascending: true, nullsFirst: false }).limit(TOPE_FILAS);
+  const todas = data || [];
   if (gestiona) await cargarCargas(ctx);
-  const vencidos = grupos.filter((g) => g.filas.some((f) => ['abierto', 'en_proceso'].includes(f.estado) && f.fecha_limite && f.fecha_limite < hoy)).length;
+  let inmuebles = [];
+  try { inmuebles = await cargarInmuebles(ctx); } catch { /* sin inventario: las tarjetas muestran solo el número */ }
+  const direccion = new Map(inmuebles.map((i) => [i.numero_inmueble, i.direccion || '']));
+  const ciudadDe = new Map(inmuebles.map((i) => [i.numero_inmueble, i.ciudad || '']));
+  const ciudades = [...new Set(inmuebles.map((i) => i.ciudad).filter(Boolean))].sort();
+
+  // Por confirmar: lo que la IA no leyó con seguridad. Solo administración y coordinación lo revisan; no se mezcla con lo demás.
+  const porConfirmar = (f) => f.datos && (f.datos.por_confirmar === true || f.datos.por_confirmar === 'true');
+  const grupos = agrupar(todas.filter((f) => ((gestiona && ui.ver === 'por_confirmar') ? porConfirmar(f) : !porConfirmar(f))));
+  const nPorConfirmar = gestiona ? agrupar(todas.filter((f) => porConfirmar(f) && abiertoF(f))).length : 0;
+
+  const pasa = (g) => {
+    if (ui.tipo !== 'all' && g.tipo !== ui.tipo) return false;
+    if (ui.ver === 'abiertos' || ui.ver === 'por_confirmar') return grupoAbierto(g);
+    if (ui.ver === 'cerrado') return !grupoAbierto(g) && g.filas[0].estado === 'cerrado';
+    if (ui.ver === 'descartado') return !grupoAbierto(g) && g.filas[0].estado === 'descartado';
+    return true;
+  };
+  const items = grupos.filter(pasa);
+  const conInmueble = new Map();
+  for (const g of grupos) if (g.numero != null) conInmueble.set(g.numero, { numero_inmueble: g.numero, direccion: direccion.get(g.numero) || '' });
+
+  const sel = (v, t) => `<option value="${v}" ${ui.ver === v ? 'selected' : ''}>${t}</option>`;
+  const extraHtml = `<label class="vm-campo">Ver<select id="pend-ver" class="v-input">
+      ${sel('abiertos', 'Por atender')}${sel('cerrado', 'Resueltos')}${sel('descartado', 'No aplican')}${sel('todos', 'Todos')}
+      ${gestiona ? sel('por_confirmar', `Por confirmar (${nPorConfirmar})`) : ''}</select></label>
+    <label class="vm-campo">Tipo<select id="pend-tipo" class="v-input"><option value="all">Todos</option>
+      ${Object.entries(TIPOS).map(([v, t]) => `<option value="${v}" ${ui.tipo === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
 
   el.innerHTML = `${cabecera(ctx, gestiona)}
-    ${resumenLista(ctx, filas, gestiona)}
-    <p class="v-note">Cada pendiente tiene un responsable y una fecha límite. Los de portales no se cierran a mano: el sistema los compara solo cada madrugada con Sedi y con el último Excel de cada portal, y los marca como resueltos cuando el problema ya no existe.${gestiona ? '' : ' Solo ves los que son tuyos.'}</p>
-    <div class="v-filters" style="margin-top:14px;display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
-      <label class="v-field">Estado<select id="pend-estado" class="v-input">
-        <option value="abiertos" ${ui.estado === 'abiertos' ? 'selected' : ''}>Pendientes</option>
-        ${Object.entries(ESTADOS).map(([v, t]) => `<option value="${v}" ${ui.estado === v ? 'selected' : ''}>${t}</option>`).join('')}
-        <option value="todos" ${ui.estado === 'todos' ? 'selected' : ''}>Todos</option></select></label>
-      <label class="v-field">Tipo<select id="pend-tipo" class="v-input"><option value="all">Todos</option>
-        ${Object.entries(TIPOS).map(([v, t]) => `<option value="${v}" ${ui.tipo === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-      <label class="v-field">Buscar<input id="pend-texto" class="v-input" placeholder="# inmueble, asesor, texto…" value="${escape(ui.texto)}"></label>
-    </div>
+    ${resumenLista(ctx, todas.filter((f) => !porConfirmar(f)), gestiona)}
+    ${todas.length >= TOPE_FILAS ? `<p class="v-error" role="alert" style="margin-top:12px">Hay más de ${TOPE_FILAS} pendientes: solo se muestran los primeros. Cierra o descarta los viejos.</p>` : ''}
     ${error ? `<div class="v-error" role="alert" style="margin-top:12px">${escape(error.message)}</div>` : ''}
     ${ui.mensaje ? `<p class="v-note" role="status" style="margin-top:12px">${escape(ui.mensaje)}</p>` : ''}
-    ${vencidos ? `<p style="margin-top:12px;color:#B3261E;font-weight:600">${vencidos} vencido(s)</p>` : ''}
-    ${grupos.length === 0
-      ? `<div class="v-empty" style="margin-top:16px">${icon('list-checks')}<h3>Sin pendientes</h3><p style="margin-top:8px">No hay pendientes con estos filtros.</p></div>`
-      : seccionesPorTipo(ctx, grupos, hoy, gestiona)}`;
+    ${gestiona && ui.ver === 'por_confirmar' ? '<p class="v-note" style="margin-top:12px">Estos correos la IA no los leyó con seguridad (o falta la fecha). Revisa cada uno: si es real, completa los datos con el asesor; si no, «No aplica».</p>' : ''}
+    <div id="pend-vista"></div>`;
 
-  enlazarSub(ctx);
-  el.querySelector('#pend-estado').onchange = (e) => { ui.estado = e.target.value; renderPendientes(ctx).then(refreshIcons); };
-  el.querySelector('#pend-tipo').onchange = (e) => { ui.tipo = e.target.value; renderPendientes(ctx).then(refreshIcons); };
-  let deb;
-  el.querySelector('#pend-texto').oninput = (e) => {
-    const v = e.target.value; clearTimeout(deb);
-    deb = setTimeout(() => { ui.texto = v; renderPendientes(ctx).then(refreshIcons); }, 700);
-  };
-  el.querySelectorAll('[data-pend-accion]').forEach((b) => {
-    b.onclick = () => accionPendiente(ctx, b.dataset.ids.split(','), b.dataset.pendAccion);
+  montarVistaMeses(el.querySelector('#pend-vista'), {
+    items, estado: ui.filtros, escape, extraHtml, resumenGrupo: resumenMes,
+    inmuebles: [...conInmueble.values()], ciudades, getCiudad: (g) => ciudadDe.get(g.numero) || '',
+    getFecha: grupoFecha, abierto: grupoAbierto, getInmueble: (g) => g.numero,
+    getTexto: (g) => {
+      const f0 = g.filas[0]; const d = f0.datos || {};
+      return [f0.titulo, f0.detalle, f0.responsable_nombre, TIPOS[g.tipo], direccion.get(g.numero) || '', ciudadDe.get(g.numero) || '', d.copropiedad, d.contrato, d.propietarios, d.direccion, d.codigo].filter(Boolean).join(' ');
+    },
+    renderTarjeta: (g, info) => tarjeta(ctx, g, info.hoy, gestiona, direccion, ciudadDe),
+    vacio: ui.ver === 'abiertos' ? 'No hay nada pendiente con estos filtros. Buen trabajo.' : 'No hay pendientes con estos filtros.',
+    alRepintar: (cont) => {
+      cont.querySelectorAll('[data-pend-accion]').forEach((b) => {
+        b.onclick = () => {
+          accionPendiente(ctx, b.dataset.ids.split(','), b.dataset.pendAccion);
+        };
+      });
+    },
+    enlazarExtra: (_pintar, raiz) => {
+      raiz.querySelector('#pend-ver').onchange = (e) => { ui.ver = e.target.value; renderPendientes(ctx).then(refreshIcons); };
+      raiz.querySelector('#pend-tipo').onchange = (e) => { ui.tipo = e.target.value; renderPendientes(ctx).then(refreshIcons); };
+    },
   });
+  enlazarSub(ctx);
 }
 
 /* Resumen de una mirada: cuántos inmuebles hay por corregir y de qué tipo, y qué tan frescos están los Excel. */
 const ORDEN_TIPOS = ['despublicar', 'publicar', 'revisar_precio', 'revisar_codigo', 'respuesta', 'terminacion', 'entrega', 'asamblea', 'otro'];
-const COLOR_TIPO = { despublicar: '#B3261E', publicar: '#B26A00', revisar_precio: '#1A2C45', revisar_codigo: '#6B7785' };
 
 function resumenLista(ctx, filas, gestiona) {
   const { escape } = ctx;
-  const abiertas = filas.filter((f) => ['abierto', 'en_proceso'].includes(f.estado));
+  const abiertas = filas.filter(abiertoF);
   if (!abiertas.length) return '';
   const grupos = agrupar(abiertas);
   const conteo = {};
   for (const g of grupos) conteo[g.tipo] = (conteo[g.tipo] || 0) + 1;
-  const inmuebles = new Set(abiertas.map((f) => f.numero_inmueble).filter((n) => n != null)).size;
-  const chips = ORDEN_TIPOS.filter((t) => conteo[t]).map((t) =>
-    `<span style="display:inline-block;margin:0 8px 6px 0;padding:3px 10px;border-radius:999px;border:1px solid var(--v-line);font-size:13px;border-left:4px solid ${COLOR_TIPO[t] || '#1A2C45'}"><strong>${conteo[t]}</strong> ${escape(TIPOS[t] || t)}</span>`).join('');
   const hoy = hoyBogota();
+  const vencidos = grupos.filter((g) => { const f = grupoFecha(g); return f && f < hoy; }).length;
+  const chips = ORDEN_TIPOS.filter((t) => conteo[t]).map((t) =>
+    `<span class="vm-etiqueta" style="font-size:13px;padding:3px 10px"><strong>${conteo[t]}</strong> ${escape(TIPOS[t] || t)}</span>`).join('');
   const frescura = gestiona ? Object.entries(PORTALES).map(([k, p]) => {
     const c = ui.cargas[k];
     if (!c) return `${p.nombre}: sin cargar`;
@@ -158,70 +217,84 @@ function resumenLista(ctx, filas, gestiona) {
     return `${p.nombre}: hace ${dias} día(s)${dias > DIAS_MAX_SIN_CARGA ? ' ⚠️' : ''}`;
   }).join(' · ') : '';
   return `<div style="margin-top:14px;padding:12px 14px;border:1px solid var(--v-line);border-radius:12px">
-    <p style="margin:0 0 8px;font-weight:600">${inmuebles ? `${inmuebles} inmueble(s)` : `${grupos.length} pendiente(s)`} por corregir</p>
+    <p style="margin:0 0 8px;font-weight:600">${grupos.length} por atender${vencidos ? ` · <span style="color:var(--v-red)">⚠ ${vencidos} vencido(s)</span>` : ''}</p>
     <div>${chips}</div>
     ${frescura ? `<p class="v-muted" style="margin:6px 0 0;font-size:12.5px">Último Excel — ${escape(frescura)}. Los pendientes de portales se re-evalúan solos cada madrugada con los datos de Sedi; al subir un Excel nuevo se actualizan al instante.</p>` : ''}
   </div>`;
 }
 
-function seccionesPorTipo(ctx, grupos, hoy, gestiona) {
-  const { escape } = ctx;
-  const porTipo = new Map();
-  for (const g of grupos) porTipo.set(g.tipo, [...(porTipo.get(g.tipo) || []), g]);
-  const tipos = [...porTipo.keys()].sort((a, b) => ORDEN_TIPOS.indexOf(a) - ORDEN_TIPOS.indexOf(b));
-  return `<div style="margin-top:14px;display:flex;flex-direction:column;gap:10px">${tipos.map((t) => {
-    const gs = porTipo.get(t);
-    // Las de «sin código en Sedi» suelen ser muchas y viejas: van plegadas.
-    const abierta = t !== 'revisar_codigo' || gs.length <= 5;
-    return `<details ${abierta ? 'open' : ''} style="border:0">
-      <summary style="cursor:pointer;font-size:15px;font-weight:600;color:${COLOR_TIPO[t] || '#1A2C45'};padding:6px 0">${escape(TIPOS[t] || t)} (${gs.length})</summary>
-      <div style="display:flex;flex-direction:column;gap:10px;margin-top:6px">${gs.map((g) => tarjeta(ctx, g, hoy, gestiona)).join('')}</div>
-    </details>`;
-  }).join('')}</div>`;
+function textoPlazo(limite, hoy) {
+  if (!limite) return '';
+  const d = diasEntre(hoy, limite);
+  if (d < 0) return `Vencido hace ${-d} día(s)`;
+  if (d === 0) return 'Es hoy';
+  return d === 1 ? 'Es mañana' : `Faltan ${d} días`;
 }
 
-function tarjeta(ctx, g, hoy, gestiona) {
+/* Cuerpo propio de cada tipo: lo que el asesor necesita para actuar, sin ruido técnico. */
+function cuerpoCorreo(g, escape, hoy, direccion) {
+  const f0 = g.filas[0]; const d = f0.datos || {};
+  const dir = direccion.get(g.numero) || d.direccion || '';
+  const dato = (t, v) => (v ? `<div><dt>${t}</dt><dd>${escape(v)}</dd></div>` : '');
+  const limite = grupoFecha(g);
+  if (g.tipo === 'asamblea') {
+    const pod = String(d.fecha_limite_poderes || '');
+    const lim = /^\d{4}-\d{2}-\d{2}/.test(pod) ? `${fechaLarga(pod.slice(0, 10))} · ${textoPlazo(pod.slice(0, 10), hoy).toLowerCase()}` : pod;
+    const enlaces = [d.drive_pdf && ['Convocatoria (PDF)', d.drive_pdf], d.drive_correo && ['Correo original', d.drive_correo]].filter(Boolean)
+      .filter(([, u]) => /^https:\/\//.test(u)).map(([t, u]) => `<a href="${escape(u)}" target="_blank" rel="noopener noreferrer">${t}</a>`).join(' · ');
+    return `<dl class="vm-datos">${dato('Asamblea', limite ? `${fechaLarga(limite)}${d.hora ? ' · ' + d.hora : ''}` : 'Sin fecha confirmada')}${dato('Poderes hasta', lim)}${dato('Conjunto', d.copropiedad)}${dato('Inmueble', g.numero != null ? `${g.numero}${dir ? ' · ' + dir : ''}` : '')}${dato('Propietario(s)', d.propietarios)}${dato('Modalidad / lugar', [d.modalidad, d.lugar].filter(Boolean).join(' · '))}</dl>${enlaces ? `<p style="margin:6px 0 0;font-size:13.5px">${enlaces}</p>` : ''}`;
+  }
+  const etq = d.clasificacion ? `<span class="vm-etiqueta" data-k="${escape(d.clasificacion)}">${escape(d.clasificacion)}</span>` : '';
+  const verbo = g.tipo === 'entrega' ? 'Recibir' : 'Terminación';
+  const largo = (v) => (v ? fechaLarga(String(v).slice(0, 10), false) : '');
+  return `<p style="margin:6px 0 0;font-size:14px">${etq}<strong>${verbo}${g.numero != null ? ` inmueble ${g.numero}` : ''}</strong>${dir ? ` · ${escape(dir)}` : ''}</p>
+    <dl class="vm-datos">${dato('Fecha de entrega', limite ? fechaLarga(limite) : 'Sin fecha confirmada')}${dato('Contrato', d.contrato)}${dato('Vence el contrato', largo(d.fecha_vencimiento_contrato))}${dato('Aviso dado', largo(d.fecha_aviso))}</dl>
+    ${f0.detalle ? `<p class="v-muted" style="margin:4px 0 0;font-size:13px">${escape(f0.detalle)}</p>` : ''}`;
+}
+
+function tarjeta(ctx, g, hoy, gestiona, direccion, ciudadDe) {
   const { escape } = ctx;
   const f0 = g.filas[0];
-  const abiertas = g.filas.filter((f) => ['abierto', 'en_proceso'].includes(f.estado));
-  const abierto = abiertas.length > 0;
-  const limite = abiertas.map((f) => f.fecha_limite).filter(Boolean).sort()[0] || null;
+  const abierto = grupoAbierto(g);
+  const limite = grupoFecha(g);
   const vencido = abierto && limite && limite < hoy;
-  const color = !abierto ? (f0.estado === 'cerrado' ? '#059669' : '#6B7785') : vencido ? '#B3261E' : '#1A2C45';
-  const vence = abierto && limite ? (vencido ? `Vencido hace ${diasEntre(limite, hoy)} día(s)` : `Vence ${limite}`) : '';
+  const est = !abierto ? (f0.estado === 'cerrado' ? 'resuelto' : 'descartado') : vencido ? 'vencido' : 'abierto';
   const delSistema = g.filas.every((f) => f.origen === 'portales');
+  const deCorreo = DE_CORREO.includes(g.tipo);
   const ids = g.filas.map((f) => f.id).join(',');
-  const todasEnProceso = abiertas.length > 0 && abiertas.every((f) => f.estado === 'en_proceso');
+  const todasEnProceso = abierto && g.filas.filter(abiertoF).every((f) => f.estado === 'en_proceso');
+  const icono = { vencido: '⚠', abierto: '●', resuelto: '✓', descartado: '–' }[est];
   const estadoTxt = abierto ? (todasEnProceso ? 'En proceso' : 'Pendiente') : ESTADOS[f0.estado];
+  const plazo = abierto && limite && !delSistema ? textoPlazo(limite, hoy) : '';
 
-  const portales = g.filas.map((f) => {
+  const cuerpo = delSistema ? `<p style="margin:6px 0 0">${g.filas.map((f) => {
     const hecho = f.estado === 'cerrado';
-    return `<span style="display:inline-block;margin:0 6px 0 0;padding:1px 8px;border-radius:999px;font-size:12px;border:1px solid var(--v-line);${hecho ? 'text-decoration:line-through;color:#059669' : ''}">${escape(nombrePortal(f.portal) || 'General')}</span>`;
-  }).join('');
+    return `<span class="vm-etiqueta" style="${hecho ? 'text-decoration:line-through;color:var(--v-green)' : ''}">${escape(nombrePortal(f.portal) || 'General')}</span>`;
+  }).join('')}</p>${lineasGrupo(g, escape)}` : cuerpoCorreo(g, escape, hoy, direccion);
 
   const botones = [];
-  if (abierto && !todasEnProceso) botones.push(`<button type="button" class="v-btn v-quiet" data-pend-accion="en_proceso" data-ids="${ids}">Ya lo estoy haciendo</button>`);
+  if (abierto && !todasEnProceso) botones.push(`<button type="button" class="v-btn v-quiet" data-pend-accion="en_proceso" data-ids="${ids}">${BOTON_PROCESO[g.tipo] || 'Ya lo estoy haciendo'}</button>`);
   // Solo lo que no viene de los portales se puede cerrar a mano. Lo de portales lo cierra el sistema.
-  if (abierto && !delSistema) botones.push(`<button type="button" class="v-btn v-primary" data-pend-accion="cerrado" data-ids="${ids}">Cerrar</button>`);
-  if (abierto && gestiona) botones.push(`<button type="button" class="v-btn v-quiet" data-pend-accion="descartado" data-ids="${ids}">No aplica (descartar)</button>`);
+  if (abierto && !delSistema) botones.push(`<button type="button" class="v-btn v-primary" data-pend-accion="cerrado" data-ids="${ids}">${BOTON_CERRAR[g.tipo] || 'Cerrar'}</button>`);
+  if (abierto && (gestiona || deCorreo)) botones.push(`<button type="button" class="v-btn v-quiet" data-pend-accion="descartado" data-ids="${ids}">No aplica</button>`);
   if (!abierto && f0.estado === 'descartado' && gestiona) botones.push(`<button type="button" class="v-btn v-quiet" data-pend-accion="abierto" data-ids="${ids}">Reabrir</button>`);
 
+  const fechaCierre = f0.cerrado_en ? ' el ' + f0.cerrado_en.slice(0, 10) : '';
   const cierre = !abierto
     ? (f0.estado === 'cerrado'
-      ? `Resuelto automáticamente${f0.cerrado_en ? ' el ' + f0.cerrado_en.slice(0, 10) : ''}: Sedi y el portal ya coinciden.`
-      : `Descartado${f0.nota_cierre ? ': ' + f0.nota_cierre : ''}`)
-    : (delSistema ? 'Se marcará como resuelto solo cuando Sedi y el portal ya coincidan.' : '');
+      ? (delSistema ? `Resuelto automáticamente${fechaCierre}: Sedi y el portal ya coinciden.` : `Resuelto${fechaCierre}${f0.nota_cierre ? ': ' + f0.nota_cierre : ''}`)
+      : `No aplica${f0.nota_cierre ? ': ' + f0.nota_cierre : ''}`)
+    : (delSistema ? 'Se marcará como resuelto solo cuando Sedi y el portal ya coincidan.' : (g.tipo === 'entrega' || g.tipo === 'terminacion' ? 'Se cierra solo cuando Sedi muestre el inmueble como Disponible o el correo diga que ya se entregó.' : ''));
 
-  const titulo = g.numero != null ? `${TIPOS[g.tipo] || g.tipo} · inmueble ${g.numero}` : (TIPOS[g.tipo] || g.tipo);
-  return `<article style="border:1px solid var(--v-line);border-left:4px solid ${color};border-radius:12px;padding:12px 14px">
-    <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
-      <strong>${escape(titulo)}</strong>
-      <span class="v-muted" style="font-size:12.5px">${escape(estadoTxt)}${vence ? ` · <span style="${vencido ? 'color:#B3261E;font-weight:600' : ''}">${escape(vence)}</span>` : ''}</span>
-    </div>
-    <p style="margin:6px 0 0">${portales}</p>
-    ${lineasGrupo(g, escape)}
+  const dirTxt = direccion.get(g.numero);
+  const ciudadTxt = ciudadDe.get(g.numero);
+  const titulo = g.numero != null ? `${TIPOS[g.tipo] || g.tipo} · inmueble ${g.numero}${dirTxt ? ' · ' + dirTxt : ''}${ciudadTxt ? ' · ' + ciudadTxt : ''}` : (TIPOS[g.tipo] || g.tipo);
+  return `<article class="vm-tarjeta" data-est="${est}">
+    <div class="vm-tarjeta-cab"><h4>${escape(titulo)}</h4>
+      <span class="vm-estado" data-est="${est}">${icono} ${escape(estadoTxt)}${plazo ? ` · ${escape(plazo)}` : ''}</span></div>
+    ${cuerpo}
     <p class="v-muted" style="margin:6px 0 0;font-size:12.5px">Responsable: ${escape(f0.responsable_nombre || 'sin asignar')}${cierre ? ` · ${escape(cierre)}` : ''}</p>
-    ${botones.length ? `<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">${botones.join('')}</div>` : ''}
+    ${botones.length ? `<div class="vm-acciones">${botones.join('')}</div>` : ''}
   </article>`;
 }
 
@@ -259,7 +332,7 @@ async function cargarInmuebles(ctx) {
   if (ui.inmuebles) return ui.inmuebles;
   const { supabase, empresaId } = ctx;
   const { data, error } = await supabase.from('agenda_inmuebles')
-    .select('numero_inmueble, estado_crm, tipo_oferta, valor_canon, valor_venta, direccion, asesor_comercializacion, asesor_captacion, codigo_fincaraiz, codigo_metrocuadrado, codigo_ciencuadras, visto_en_ultima_sincronizacion')
+    .select('numero_inmueble, ciudad, estado_crm, tipo_oferta, valor_canon, valor_venta, direccion, asesor_comercializacion, asesor_captacion, codigo_fincaraiz, codigo_metrocuadrado, codigo_ciencuadras, visto_en_ultima_sincronizacion')
     .eq('empresa_id', empresaId).limit(2000);
   if (error) throw new Error(error.message);
   ui.inmuebles = data || [];
@@ -272,9 +345,9 @@ async function pintarPortales(ctx) {
   const hoy = hoyBogota();
   const estadoCarga = Object.entries(PORTALES).map(([k, p]) => {
     const c = ui.cargas[k];
-    if (!c) return `<li><strong>${p.nombre}</strong>: <span style="color:#B3261E">nunca se ha cargado</span></li>`;
+    if (!c) return `<li><strong>${p.nombre}</strong>: <span style="color:var(--v-red)">nunca se ha cargado</span></li>`;
     const dias = diasEntre(c.cargado_en.slice(0, 10), hoy);
-    return `<li><strong>${p.nombre}</strong>: última carga hace ${dias} día(s) · ${c.total_activos} publicaciones${dias > DIAS_MAX_SIN_CARGA ? ' <span style="color:#B3261E">— toca cargar de nuevo</span>' : ''}</li>`;
+    return `<li><strong>${p.nombre}</strong>: última carga hace ${dias} día(s) · ${c.total_activos} publicaciones${dias > DIAS_MAX_SIN_CARGA ? ' <span style="color:var(--v-red)">— toca cargar de nuevo</span>' : ''}</li>`;
   }).join('');
 
   const cargados = Object.keys(ui.analisis);
@@ -331,10 +404,10 @@ function resumenCruzado(ctx) {
   return `<div style="margin-top:18px">
     <p class="v-muted" style="font-size:13px">Publicaciones activas leídas: ${escape(totalPortales)}</p>
     ${hay ? '' : '<p style="margin-top:10px">Sin diferencias: lo que dice Sedi coincide con los portales.</p>'}
-    ${seccion('despublicar', 'Publicados que ya no deberían estarlo', '#B3261E')}
-    ${seccion('publicar', 'Deberían estar publicados y no lo están', '#B26A00')}
-    ${seccion('revisar_precio', 'Precio distinto entre Sedi y el portal', '#1A2C45')}
-    ${seccion('revisar_codigo', 'Publicados en el portal sin código en Sedi', '#6B7785')}
+    ${seccion('despublicar', 'Publicados que ya no deberían estarlo', 'var(--v-red)')}
+    ${seccion('publicar', 'Deberían estar publicados y no lo están', 'var(--v-amber)')}
+    ${seccion('revisar_precio', 'Precio distinto entre Sedi y el portal', 'var(--v-blue)')}
+    ${seccion('revisar_codigo', 'Publicados en el portal sin código en Sedi', 'var(--v-muted)')}
   </div>`;
 }
 

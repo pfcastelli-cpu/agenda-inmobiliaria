@@ -8,7 +8,7 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { marcaCorreo, bloqueCaptacion, type MarcaCorreo } from '../_shared/marca-correo.ts';
 import { correoBase } from '../_shared/plantilla-correo.ts';
 import { urlPreferencias } from '../_shared/preferencias-propietario.ts';
-import nodemailer from 'npm:nodemailer@6.9.16';
+import { crearTransporte } from '../_shared/transporte-correo.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -43,7 +43,7 @@ function hora12(h: string) {
 }
 
 async function contextoCorreo(admin: Admin, empresaId: string, cache: Map<string, unknown>) {
-  if (cache.has(empresaId)) return cache.get(empresaId) as { config: Cfg; marca: MarcaCorreo; transporte: ReturnType<typeof nodemailer.createTransport>; modoPruebas: boolean } | null;
+  if (cache.has(empresaId)) return cache.get(empresaId) as { config: Cfg; marca: MarcaCorreo; transporte: ReturnType<typeof crearTransporte>; modoPruebas: boolean } | null;
   const { data: config } = await admin
     .from('agenda_configuracion')
     .select('correo_remitente_nombre, correo_remitente_email, correo_smtp_host, correo_smtp_puerto, correo_smtp_seguridad, correo_smtp_usuario, correo_modo_pruebas, correo_pruebas_destino, imagen_correo_url, logo_url, color_principal, color_accion, dominio_publico, nombre_comercial, contacto_empresa, correo_contacto, telefono, empresa:agenda_empresas(slug)')
@@ -57,7 +57,7 @@ async function contextoCorreo(admin: Admin, empresaId: string, cache: Map<string
         config,
         marca: marcaCorreo(config),
         modoPruebas: config.correo_modo_pruebas !== false,
-        transporte: nodemailer.createTransport({
+        transporte: crearTransporte({
           host: config.correo_smtp_host,
           port: config.correo_smtp_puerto || 587,
           secure: config.correo_smtp_seguridad === 'ssl',
@@ -145,7 +145,7 @@ Deno.serve(async (req) => {
     if (filas.length) {
       const ctx = await contextoCorreo(admin, p.empresa_id, cache);
       if (ctx) {
-        const { config, marca, transporte, modoPruebas } = ctx as { config: Cfg; marca: MarcaCorreo; transporte: ReturnType<typeof nodemailer.createTransport>; modoPruebas: boolean };
+        const { config, marca, transporte, modoPruebas } = ctx as { config: Cfg; marca: MarcaCorreo; transporte: ReturnType<typeof crearTransporte>; modoPruebas: boolean };
         const destino = modoPruebas ? config.correo_pruebas_destino || p.email : p.email;
         const asunto = p.frecuencia === 'semanal' ? 'Resumen semanal de tus inmuebles' : 'Resumen mensual de tus inmuebles';
         let estado: 'enviado' | 'fallido' = 'enviado';

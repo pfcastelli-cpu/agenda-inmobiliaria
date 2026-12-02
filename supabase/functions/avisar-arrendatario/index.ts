@@ -11,7 +11,7 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { enlaceInmueble, marcaCorreo } from '../_shared/marca-correo.ts';
 import { botonConfirmarAsistencia, correoVisita, enlaceVisita } from '../_shared/visita-correo.ts';
-import nodemailer from 'npm:nodemailer@6.9.16';
+import { crearTransporte } from '../_shared/transporte-correo.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -293,7 +293,7 @@ Deno.serve(async (req) => {
     if (!reservada?.length) return json({ ok: true, enviado: false, motivo: 'La visita ya está confirmada o ya se le recordó al arrendatario.' });
   }
 
-  const transporte = nodemailer.createTransport({
+  const transporte = crearTransporte({
     host: config.correo_smtp_host,
     port: config.correo_smtp_puerto || 587,
     secure: config.correo_smtp_seguridad === 'ssl',

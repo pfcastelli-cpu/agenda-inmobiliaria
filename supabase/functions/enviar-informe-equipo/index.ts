@@ -4,7 +4,7 @@
 // informe_auto_destinatarios: citas del periodo, confirmaciones de clientes, solicitudes de propietarios y tickets abiertos.
 // Solo cifras, sin datos de clientes. Respeta correo_modo_pruebas y registra en agenda_correos_log.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
-import nodemailer from 'npm:nodemailer@6.9.16';
+import { crearTransporte } from '../_shared/transporte-correo.ts';
 import { marcaCorreo } from '../_shared/marca-correo.ts';
 import { correoBase, filaCorreo } from '../_shared/plantilla-correo.ts';
 
@@ -65,7 +65,7 @@ Deno.serve(async (req) => {
       modoPruebas,
       destinatarioReal: destinos.join(', '),
     });
-    const transporte = nodemailer.createTransport({
+    const transporte = crearTransporte({
       host: c.correo_smtp_host, port: c.correo_smtp_puerto || 587, secure: c.correo_smtp_seguridad === 'ssl',
       auth: { user: c.correo_smtp_usuario || c.correo_remitente_email, pass: password as string },
     });

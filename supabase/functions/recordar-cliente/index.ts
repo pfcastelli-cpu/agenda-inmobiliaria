@@ -4,7 +4,7 @@
 // Cuando confirma, la agenda interna lo muestra («Confirmada por el cliente»); si no, queda «Sin confirmar por el cliente».
 // Respeta correo_modo_pruebas, deja registro en agenda_correos_log y marca cliente_recordado_en para no repetir.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
-import nodemailer from 'npm:nodemailer@6.9.16';
+import { crearTransporte } from '../_shared/transporte-correo.ts';
 import { marcaCorreo } from '../_shared/marca-correo.ts';
 import { botonesVisitaCliente } from '../_shared/botones-visita.ts';
 import { botonCorreo } from '../_shared/plantilla-correo.ts';
@@ -134,7 +134,7 @@ Deno.serve(async (req) => {
           ${botonCorreo(marca, { texto: 'Cambiar la hora de mi visita', url: `${SITIO_URL}/visita/${c.token_cliente}`, variante: 'contorno' })}
           ${botonCorreo(marca, { texto: 'Cancelar mi visita', url: `${SITIO_URL}/visita/${c.token_cliente}`, variante: 'contorno' })}`,
       });
-      const transporte = nodemailer.createTransport({
+      const transporte = crearTransporte({
         host: config.correo_smtp_host,
         port: config.correo_smtp_puerto || 587,
         secure: config.correo_smtp_seguridad === 'ssl',

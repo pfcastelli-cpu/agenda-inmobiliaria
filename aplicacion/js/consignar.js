@@ -15,9 +15,9 @@ const FAQ_URL = 'https://www.patrimonios.co/preguntas-frecuentes/generales';
 // Condición de cobro tal como la confirmó la empresa: se repite igual en la página para no prometer de más.
 const COBRO = 'Solo cobramos cuando se firma la promesa de compraventa, o cuando se firma el contrato de arrendamiento y se entrega el inmueble.';
 const PREGUNTAS = [
-  ['¿Cuál es la trampa?', `No hay trampa: agendar y la visita no tienen costo, no pedimos exclusividad y puedes cancelar cuando quieras. Ganamos solo si logramos el resultado. ${COBRO} No garantizamos plazos ni el precio de venta.`],
+  ['¿Cuánto cuesta?', `Agendar y la visita del asesor no cuestan nada. ${COBRO} No pedimos exclusividad ni pagos por adelantado.`],
+  ['¿Cómo ganan ustedes?', `Ganamos cuando tú ganas: solo si se logra el resultado. ${COBRO} Por eso nos conviene publicar bien tu inmueble. No garantizamos plazos ni el precio de venta.`],
   ['¿Tengo que dejarles el inmueble en exclusiva?', 'No. No pedimos exclusividad.'],
-  ['¿Tengo que pagar algo para agendar?', `No. Agendar y la visita del asesor no tienen costo. ${COBRO}`],
   ['¿Qué pasa si cambio de opinión?', 'Puedes cancelar cuando quieras. Escríbele a tu asesor o a nosotros y listo.'],
   ['¿Qué hace el asesor en la visita?', 'Conoce tu inmueble, toma las fotos y te explica cómo lo publicamos y administramos.'],
   ['¿Qué hacen con mis datos?', 'Los usamos para contactarte sobre esta visita. Tienes derecho a conocerlos, actualizarlos o pedir que los eliminemos.'],
@@ -113,12 +113,13 @@ const ciudadSel = () => state.ciudades.find((c) => c.id === state.f.ciudadId);
 
 // El video solo se muestra si la empresa configuró el enlace. No se incrusta al cargar: primero una miniatura (la página pesa
 // poco en el celular y no habla con YouTube hasta que la persona toca play).
-function bloqueVideo() {
+function bloqueVideo(abierto = false) {
   const id = state.videoId;
   if (!id) return '';
   const caja = state.videoCargado
     ? `<iframe src="https://www.youtube-nocookie.com/embed/${id}?autoplay=1&cc_load_policy=1&hl=es" title="Cómo funciona la visita de captación" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`
     : `<button type="button" class="pu-video-play" data-video="1" aria-label="Reproducir el video"><img src="https://i.ytimg.com/vi/${id}/hqdefault.jpg" alt="" loading="lazy"><span aria-hidden="true">▶</span></button>`;
+  if (abierto) return `<div class="pu-video pu-video-visible"><h3>Mira cómo funciona (1 minuto)</h3><div class="pu-video-caja">${caja}</div><a class="pu-video-yt" href="https://www.youtube.com/watch?v=${id}" target="_blank" rel="noopener">Ver en YouTube</a></div>`;
   return `<details class="pu-video" ${state.videoCargado ? 'open' : ''}><summary>Mira cómo funciona (1 minuto)</summary><div class="pu-video-caja">${caja}</div><a class="pu-video-yt" href="https://www.youtube.com/watch?v=${id}" target="_blank" rel="noopener">Ver en YouTube</a></details>`;
 }
 
@@ -127,21 +128,12 @@ function pasoInmueble() {
   const f = state.f;
   const masDetalles = !!(f.complemento || f.barrio || f.valor);
   return `<span class="pu-paso">Paso 1 de 3</span>
-  <h2>Vende o arrienda sin exclusividad. Pagas solo si lo logramos.</h2><p>Agenda la visita de un asesor en 2 minutos: conoce tu inmueble, toma las fotos y lo publica.</p>
-  ${bloqueVideo()}
-  <ol class="pu-pasos">
-    <li>Cuéntanos qué inmueble tienes y elige el día y la hora que te sirvan.</li>
-    <li>Un asesor te visita, conoce tu inmueble y toma las fotos.</li>
-    <li>Lo publicamos y te contamos cómo va.</li>
-  </ol>
-  <div class="pu-confianza"><strong>Nuestro compromiso</strong>
-    <ul class="pu-compromiso">
-      <li><span aria-hidden="true">🔓</span><span><strong>Sin exclusividad.</strong> Puedes seguir con otros si quieres.</span></li>
-      <li><span aria-hidden="true">💸</span><span><strong>Si no hay resultado, no nos debes nada.</strong> ${COBRO} Agendar y la visita no tienen costo.</span></li>
-      <li><span aria-hidden="true">✋</span><span><strong>Cancelas cuando quieras.</strong></span></li>
-    </ul>
-    <small>Así nuestro interés y el tuyo son el mismo. No garantizamos plazos ni el precio de venta.</small>
-  </div>
+  <h2>Agenda la visita de un asesor a tu inmueble</h2><p>Tú eliges el día y la hora. Vendes o arriendas sin exclusividad y pagas solo si lo logramos.</p>
+  <ul class="pu-garantias">
+    <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Sin exclusividad</li>
+    <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Agendar no tiene costo</li>
+    <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Cancelas cuando quieras</li>
+  </ul>
   <div class="pu-card">
     <label for="c-ciudad">Ciudad o municipio</label>
     <select id="c-ciudad"><option value="">Selecciona</option>${state.ciudades.map((x) => `<option value="${x.id}" ${f.ciudadId === x.id ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select>
@@ -159,6 +151,19 @@ function pasoInmueble() {
   </div>
   ${state.error ? `<div class="pu-error" role="alert">${esc(state.error)}</div>` : ''}
   <button class="pu-main" id="c-sig-inmueble" type="button">Ver horarios disponibles</button>
+  <h3>Cómo funciona</h3>
+  <ol class="pu-pasos">
+    <li><b>Agendas.</b> Nos cuentas qué inmueble tienes y eliges el día y la hora.</li>
+    <li><b>Te visitamos.</b> Un asesor conoce tu inmueble y toma las fotos.</li>
+    <li><b>Lo publicamos.</b> Te contamos cómo va.</li>
+  </ol>
+  ${bloqueVideo(true)}
+  <div class="pu-confianza"><strong>Cómo funciona el cobro</strong>
+    <ul class="pu-compromiso">
+      <li><span aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span><strong>Pagas solo con resultado.</strong> ${COBRO} Agendar y la visita no tienen costo.</span></li>
+    </ul>
+    <small>Así nuestro interés y el tuyo son el mismo. No prometemos plazos ni un precio; sí te decimos con datos qué es realista.</small>
+  </div>
   <h3>Preguntas frecuentes</h3>
   <div class="pu-faq">${PREGUNTAS.map(([q, r]) => `<details><summary>${esc(q)}</summary><p>${esc(r)}</p></details>`).join('')}</div>
   <p class="pu-faq-mas">${enlaceFaq}</p>`;

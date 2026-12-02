@@ -13,7 +13,7 @@ const hora12 = (h) => { const [H, M] = String(h).split(':').map(Number); return 
 const horaReal = (iso) => new Date(iso).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Bogota' });
 
 function tokenDesdeUrl() {
-  const ruta = window.location.pathname.match(/inspeccion\/([0-9a-f-]{8,})/i);
+  const ruta = window.location.pathname.match(/inspeccion\/([0-9a-f-]{8,}|demo[a-z-]*)/i);
   return ruta ? ruta[1] : new URLSearchParams(window.location.search).get('token');
 }
 
@@ -49,7 +49,7 @@ async function enviarEncuesta() {
   enc.r.quiere_llamada = !!document.getElementById('enc-llamar')?.checked;
   if (!enc.r.puntualidad && !enc.r.trato && !enc.r.identificacion && !enc.r.duracion && !enc.r.comentario) { enc.error = 'Toca al menos una respuesta.'; render(); return; }
   enc.estado = 'enviando'; enc.error = ''; render();
-  const { data, error } = await supabase.rpc('agenda_inspeccion_encuesta', { p_token: state.token, p_respuestas: enc.r });
+  const { data, error } = esDemo(state.token) ? { data: { ok: true } } : await supabase.rpc('agenda_inspeccion_encuesta', { p_token: state.token, p_respuestas: enc.r });
   if (error || !data?.ok) { enc.estado = 'formulario'; enc.error = 'No pudimos guardar tus respuestas. Inténtalo de nuevo.'; render(); return; }
   enc.estado = 'enviada'; render();
 }
@@ -74,7 +74,46 @@ function render() {
   raiz.querySelector('#enc-enviar')?.addEventListener('click', enviarEncuesta);
 }
 
+// ---- Simulación (enlace /inspeccion/demo, vista previa de correos): inspección ficticia que vive en esta pestaña ------------------------
+const esDemo = (t) => /^demo(-|$)/.test(String(t || ''));
+const FASES = ['hoy', 'llegada', 'terminada'];
+function faseDemo() { try { return sessionStorage.getItem('simulacion-inspeccion-v1') || 'hoy'; } catch { return 'hoy'; } }
+function ponerFaseDemo(f) { try { sessionStorage.setItem('simulacion-inspeccion-v1', f); } catch { /* sin almacenamiento */ } }
+function datosDemo() {
+  const f = modoEncuesta ? 'terminada' : faseDemo();
+  const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
+  const ahora = Date.now();
+  return {
+    empresa: 'Empresa de ejemplo', direccion: 'Calle 12 # 5-30, Centro, Chía', fecha: hoy, hora: '09:00', motivo: 'Revisión del estado del inmueble', quien: 'Laura Rojas',
+    cancelada: false, es_hoy: true,
+    entrada_en: f !== 'hoy' ? new Date(ahora - 25 * 60000).toISOString() : null,
+    salida_en: f === 'terminada' ? new Date(ahora - 5 * 60000).toISOString() : null,
+    codigo_asesor: f === 'terminada' ? null : '4827',
+    codigo_entrada: f === 'hoy' ? '1356' : null,
+    codigo_salida: f === 'llegada' ? '9042' : null,
+  };
+}
+function bannerDemo() {
+  let b = document.getElementById('sim-banner');
+  if (!b) {
+    b = document.createElement('div');
+    b.id = 'sim-banner'; b.setAttribute('role', 'status');
+    b.style.cssText = 'position:sticky;top:0;z-index:50;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:center;padding:8px 14px;background:#fef3c7;color:#7c4a03;border-bottom:1px solid #f2c46a;font:600 13px/1.35 system-ui,sans-serif;text-align:center';
+    document.body.prepend(b);
+  }
+  const f = faseDemo();
+  const btn = 'min-height:32px;padding:4px 12px;border-radius:8px;border:1px solid #7c4a03;background:#fff;color:#7c4a03;font-weight:600;cursor:pointer';
+  b.innerHTML = `<span>SIMULACIÓN · Inspección de ejemplo: nada se guarda ni se envía.</span>
+    ${!modoEncuesta && f === 'hoy' ? `<button type="button" data-sim="llegada" style="${btn}">Simular: el asesor registra la llegada</button>` : ''}
+    ${!modoEncuesta && f === 'llegada' ? `<button type="button" data-sim="salida" style="${btn}">Simular: el asesor registra la salida</button>` : ''}
+    <button type="button" data-sim="reiniciar" style="${btn}">Reiniciar simulación</button>`;
+  b.querySelector('[data-sim=llegada]')?.addEventListener('click', () => { ponerFaseDemo('llegada'); cargar(); });
+  b.querySelector('[data-sim=salida]')?.addEventListener('click', () => { ponerFaseDemo('terminada'); cargar(); });
+  b.querySelector('[data-sim=reiniciar]').addEventListener('click', () => { ponerFaseDemo('hoy'); enc.r = {}; enc.estado = 'formulario'; enc.error = ''; cargar(); });
+}
+
 async function cargar() {
+  if (esDemo(state.token)) { state.d = datosDemo(); bannerDemo(); render(); return; }
   const { data, error } = await supabase.rpc('agenda_inspeccion_publica', { p_token: state.token });
   if (error || !data || data.error) { state.error = 'Este enlace no funciona o ya venció.'; clearInterval(temporizador); render(); return; }
   state.d = data;
@@ -83,8 +122,9 @@ async function cargar() {
 }
 
 function iniciar() {
-  if (!hayConfiguracionSupabase()) { state.error = 'No pudimos cargar la página. Inténtalo de nuevo en unos minutos.'; render(); return; }
   state.token = tokenDesdeUrl();
+  if (esDemo(state.token)) { cargar(); return; }
+  if (!hayConfiguracionSupabase()) { state.error = 'No pudimos cargar la página. Inténtalo de nuevo en unos minutos.'; render(); return; }
   if (!state.token) { state.error = 'Este enlace no funciona o ya venció.'; render(); return; }
   render();
   cargar();

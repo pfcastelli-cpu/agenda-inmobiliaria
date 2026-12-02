@@ -5,7 +5,7 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { marcaCorreo } from '../_shared/marca-correo.ts';
 import { correoBase } from '../_shared/plantilla-correo.ts';
-import nodemailer from 'npm:nodemailer@6.9.16';
+import { crearTransporte } from '../_shared/transporte-correo.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -85,7 +85,7 @@ Deno.serve(async (req) => {
           <p style="margin:0;font-size:13px">No compartas este código con nadie más.</p>`,
         botones: [{ texto: 'Abrir la agenda', url: SITIO_URL, variante: 'principal' }],
       });
-      const transporte = nodemailer.createTransport({ host: config.correo_smtp_host, port: config.correo_smtp_puerto || 587, secure: config.correo_smtp_seguridad === 'ssl', auth: { user: config.correo_smtp_usuario || config.correo_remitente_email, pass: password } });
+      const transporte = crearTransporte({ host: config.correo_smtp_host, port: config.correo_smtp_puerto || 587, secure: config.correo_smtp_seguridad === 'ssl', auth: { user: config.correo_smtp_usuario || config.correo_remitente_email, pass: password } });
       const log = { empresa_id: c.empresa_id, cita_id: c.id, destinatario_tipo: 'asesor', destinatario_email: destino, asunto, modo_pruebas: modoPruebas };
       try {
         await transporte.sendMail({ from: `${config.correo_remitente_nombre || config.nombre_comercial || 'Agenda de citas'} <${config.correo_remitente_email}>`, to: destino, subject: asunto, html });

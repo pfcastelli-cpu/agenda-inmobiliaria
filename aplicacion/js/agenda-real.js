@@ -5,10 +5,9 @@ import { htmlConfirmacionArrendatario } from './confirmacion-arrendatario.js';
 import { abrirVisorEncuestaDesdeUrl } from './visor-encuesta.js';
 import { claveHorario, revisarCruce, htmlAvisoCruce, puedeCruzar, estadoReunion, htmlCampoReunion, crearEnlaceReunion, htmlEnlaceReunion } from './citas-cruce-virtual.js';
 import { ORIGENES_CAPTACION, cargarCiudadesYZonas, buscarHorariosCaptacion, seleccionarHorario, htmlCiudadYZona, htmlHorariosCaptacion } from './captacion-horarios.js';
-import { renderPendientes, reiniciarPendientes } from './pendientes.js';
+import { renderPendientes, reiniciarPendientes, fijarTipoPendientes } from './pendientes.js';
 import { renderEstudios } from './estudios-mercado.js';
 import { enviarPrueba, reportarProblemaCorreo } from './correo-prueba.js';
-import { renderAsambleas } from './asambleas.js';
 import { renderMiDisponibilidad } from './mi-disponibilidad.js';
 import { renderWhatsapp } from './whatsapp-bandeja.js';
 import { iniciarPresenciaWhatsapp, detenerPresenciaWhatsapp } from './whatsapp-presencia.js';
@@ -777,7 +776,7 @@ function setView(view) {
   render();
 }
 
-const GRUPO_PENDIENTES = [['pendientes', 'Revisión de publicidad'], ['propietarios', 'Solicitudes de propietarios'], ['estudios', 'Estudios de mercado'], ['negociaciones', 'Propuestas de compra'], ['salud', 'Estado de inmuebles']];
+const GRUPO_PENDIENTES = [['pendientes', 'Por atender'], ['propietarios', 'Solicitudes de propietarios'], ['estudios', 'Estudios de mercado'], ['negociaciones', 'Propuestas de compra'], ['salud', 'Estado de inmuebles']];
 // Pestañas del grupo «Informes»: cada una se muestra solo a quien tiene su permiso (misma regla que antes tenía cada botón del menú).
 const GRUPO_INFORMES = ['informes', 'bitacora', 'auditoria'];
 function pestanasInformes() {
@@ -821,13 +820,17 @@ async function render() {
     else if (state.view === 'team') await renderEquipo();
     else if (state.view === 'informes') await renderInformes();
     else if (state.view === 'bitacora') await renderBitacora();
-    else if (state.view === 'asambleas') renderAsambleas({ el: main() });
+    else if (state.view === 'asambleas') {
+      // «Asambleas» ya no es una pantalla aparte: es «Por atender» con el filtro de asambleas puesto (un solo lugar, un solo diseño).
+      fijarTipoPendientes('asamblea');
+      await renderPendientes({ el: main(), supabase, empresaId: contexto.empresaId, rol: contexto.rol, escape, icon, refreshIcons });
+    }
     else if (GRUPO_PENDIENTES.some(([v]) => v === state.view)) {
       // Pendientes agrupa Publicidad, Propietarios, Estudios y Salud en pestañas (solo administración/coordinación ven las 4).
       const gestiona = contexto.rol === 'administrador' || contexto.rol === 'coordinador';
       main().innerHTML = `${gestiona ? pestanasPendientes() : ''}<div id="v-pend-cont"></div>`;
       const cont = main().querySelector('#v-pend-cont');
-      if (state.view === 'pendientes') await renderPendientes({ el: cont, supabase, empresaId: contexto.empresaId, rol: contexto.rol, escape, icon, refreshIcons });
+      if (state.view === 'pendientes') { fijarTipoPendientes('all'); await renderPendientes({ el: cont, supabase, empresaId: contexto.empresaId, rol: contexto.rol, escape, icon, refreshIcons }); }
       else if (state.view === 'estudios') await renderEstudios({ el: cont, supabase, empresaId: contexto.empresaId, escape, icon, refreshIcons });
       else if (state.view === 'negociaciones') await renderPropuestasCompra({ el: cont, supabase, empresaId: contexto.empresaId, escape, icon, refreshIcons });
       else {

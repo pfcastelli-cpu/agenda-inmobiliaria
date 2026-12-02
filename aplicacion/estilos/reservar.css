@@ -273,8 +273,14 @@
 
 /* --- /consignar: explicación, confianza, video y preguntas frecuentes --- */
 #pub-app .pu-paso { display: inline-block; font-size: 12.5px; font-weight: 600; color: var(--pu-muted); margin: 0 0 6px; }
-#pub-app .pu-pasos { margin: 0 0 16px; padding-left: 22px; color: var(--pu-muted); font-size: 14.5px; line-height: 1.5; }
-#pub-app .pu-pasos li { margin-bottom: 6px; }
+#pub-app .pu-pasos { margin: 0 0 16px; padding: 0; list-style: none; counter-reset: paso; display: grid; gap: 10px; color: var(--pu-muted); font-size: 14.5px; line-height: 1.5; }
+#pub-app .pu-pasos li { counter-increment: paso; position: relative; padding-left: 38px; min-height: 28px; }
+#pub-app .pu-pasos li::before { content: counter(paso); position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 50%; background: var(--pu-teal); color: #fff; font-weight: 700; font-size: 13px; display: flex; align-items: center; justify-content: center; }
+#pub-app .pu-pasos li b { color: var(--pu-text); }
+#pub-app .pu-garantias { list-style: none; margin: 0 0 18px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+#pub-app .pu-garantias li { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 600; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--pu-border); background: var(--pu-card); }
+#pub-app .pu-garantias svg { color: var(--pu-teal); flex: none; }
+#pub-app .pu-video-visible h3 { margin: 12px 0 10px; font-size: 15px; }
 #pub-app .pu-confianza { background: var(--pu-card); border: 1px solid var(--pu-border); border-radius: 12px; padding: 12px 14px; font-size: 14px; line-height: 1.5; margin: 0 0 18px; }
 #pub-app .pu-aviso-final { font-size: 13px; margin: 0 0 12px; }
 #pub-app .pu-mas { margin-top: 8px; }
@@ -290,6 +296,7 @@
 #pub-app .pu-faq-mas { font-size: 13.5px; margin-top: 12px; }
 #pub-app .pu-compromiso { list-style: none; margin: 10px 0; padding: 0; }
 #pub-app .pu-compromiso li { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 10px; font-size: 14px; line-height: 1.45; }
+#pub-app .pu-compromiso li > span:first-child { flex: none; color: var(--pu-teal); line-height: 0; margin-top: 2px; }
 #pub-app .pu-confianza small { display: block; color: var(--pu-muted); font-size: 12.5px; line-height: 1.45; }
 
 /* Botones de la visita confirmada: cómo llegar y contactar al asesor */

@@ -29,7 +29,7 @@ function pintar() {
   const grupos = ['todos', ...new Set(d.correos.map((c) => c.grupo))];
   const visibles = d.correos.filter((c) => ui.grupo === 'todos' || c.grupo === ui.grupo);
   raiz.innerHTML = `<h2>Correos del sistema</h2>
-    <p class="suave">Así se ven con datos de ejemplo. No se envía nada, y los botones abren páginas de ejemplo reales (datos de prueba). Cada muestra dice cuándo y a quién se envía el correo real.</p>
+    <p class="suave">Así se ven con datos de ejemplo. No se envía nada, y los botones de visita, arrendatario e inspección abren la página real con una cita ficticia que funciona (no se guarda nada). Cada muestra dice cuándo y a quién se envía el correo real.</p>
     <div class="fila">
       <label>Empresa (colores e imagen)<select id="sel-empresa">${d.empresas.map((e) => `<option value="${esc(e.id)}" ${e.id === (ui.empresa || d.empresa_usada) ? 'selected' : ''}>${esc(e.nombre)}</option>`).join('')}</select></label>
       <label>Para quién<select id="sel-grupo">${grupos.map((g) => `<option value="${esc(g)}" ${g === ui.grupo ? 'selected' : ''}>${g === 'todos' ? 'Todos' : esc(g)}</option>`).join('')}</select></label>

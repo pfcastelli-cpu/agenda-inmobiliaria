@@ -1,6 +1,7 @@
 import { supabase, hayConfiguracionSupabase } from './cliente-supabase.js';
 import { aplicarMarcaPublica } from './marca-publica.js';
 import './teclado-publico.js';
+import { esDemo, llamarDemo, confirmarDemo, montarBannerDemo } from './simulador-visita.js';
 import { estadoVisita, resumenVisita } from './visita-presentacion.js';
 import '../estilos/visita.css';
 
@@ -62,13 +63,14 @@ const state = {
   porDia: {}, // {1:{on,desde,hasta}} cuando horModo = por_dia
   fueraDeHorario: 0,
   ocupado: false,
+  similares: { estado: '', frecuencia: 'semanal', abierto: false }, // aviso opcional de inmuebles similares (solo clientes con cita agendada)
   confirmando: null, // token de la visita cuya asistencia se está confirmando
   mensaje: '',
   errorForm: '',
 };
 
 function tokenDesdeUrl() {
-  const ruta = window.location.pathname.match(/(?:arrendatario|visita)\/([0-9a-f-]{8,})/i);
+  const ruta = window.location.pathname.match(/(?:arrendatario|visita)\/([0-9a-f-]{8,}|demo[a-z-]*)/i);
   if (ruta) return ruta[1];
   return new URLSearchParams(window.location.search).get('token');
 }
@@ -100,6 +102,13 @@ const esArrendatario = () => state.rol === 'arrendatario';
 const cambioDirecto = () => !esArrendatario() && (!state.rentando || state.reubicacion);
 
 async function llamar(accion, extra = {}) {
+  // Enlaces de simulación (vista previa de correos): cita ficticia, sin base de datos ni correos.
+  if (esDemo(state.token)) {
+    await new Promise((r) => setTimeout(r, 250));
+    const d = llamarDemo(state.token, accion, extra);
+    montarBannerDemo(state.token, reiniciarSimulacion);
+    return d;
+  }
   const { data, error } = await supabase.functions.invoke('portal-visita', { body: { token: state.token, accion, ...extra } });
   if (error) {
     // Las respuestas 4xx traen el mensaje en el cuerpo; lo rescatamos si se puede.
@@ -159,8 +168,14 @@ async function recargar() {
   state.vista = state.cita.estado === 'cancelada' ? 'cancelada' : 'resumen';
 }
 
+function reiniciarSimulacion() {
+  state.mensaje = ''; state.errorForm = ''; state.propuesta = null; state.confirmando = null; state.ocupado = false;
+  cargar();
+}
+
 async function cargar() {
   state.token = tokenDesdeUrl();
+  if (esDemo(state.token)) montarBannerDemo(state.token, reiniciarSimulacion);
   if (!state.token) {
     state.paso = 'error';
     state.errorMsg = 'Este enlace no funciona o ya venció. Pídele a tu asesor que te lo envíe de nuevo.';
@@ -188,6 +203,7 @@ function irSegunEnlace() {
   if (motivoClave && state.rol === 'cliente' && state.vista === 'cancelada' && MOTIVOS[motivoClave] && !state.motivoEstado) { state.motivoEstado = 'enviando'; state.motivoClave = motivoClave; enviarMotivo(MOTIVOS[motivoClave]); return; }
   if (!accion) return;
   if (accion === 'confirmar') document.getElementById('ar-card-confirmar')?.scrollIntoView({ behavior: 'smooth' });
+  if (accion === 'similares' && state.rol === 'cliente') { state.similares.abierto = true; render(); document.getElementById('ar-similares')?.scrollIntoView({ behavior: 'smooth' }); }
   if (state.modo === 'cita') {
     if (accion === 'otra_hora' && esArrendatario() && state.cita?.vigente && !state.propuesta) irA('proponer');
     return;
@@ -419,6 +435,28 @@ function enlaceTodas() {
   return `<div class="pu-card"><p style="margin:0"><a href="/arrendatario/${esc(state.inmuebleToken)}"><strong>Ver todas mis visitas y organizar mis horarios</strong></a><br>Si tienes varias visitas, ahí marcas los días y franjas en que sí (o no) puedes, de una sola vez.</p></div>`;
 }
 
+// Texto exacto de la autorización (se guarda tal cual con la aceptación; si se cambia, subir la versión en agenda_avisos_similares.texto_aceptado).
+const TEXTO_SIMILARES = 'Quiero que me avisen por correo cuando llegue un inmueble similar al que visité (según precio, área, ubicación y tipo). Puedo dejar de recibir estos avisos cuando quiera.';
+
+// Aviso opcional y discreto, DESPUÉS de agendar (nunca en el formulario de la cita, para no estorbar la reserva).
+function bloqueSimilares() {
+  if (state.rol !== 'cliente' || state.modo !== 'cita' || !state.cita || state.cita.estado === 'cancelada') return '';
+  const s = state.similares;
+  if (s.estado === 'ok') return `<p style="font-size:13px;margin:14px 0 0">✔ Listo, te avisaremos cuando llegue algo similar. Puedes darte de baja cuando quieras desde cualquier aviso.</p>`;
+  return `<details id="ar-similares" class="pu-detalles" style="margin-top:14px;font-size:13px" ${s.abierto ? 'open' : ''}><summary style="cursor:pointer;color:#63707a">¿Quieres recibir información de inmuebles similares? Da clic aquí</summary>
+    <p style="margin:8px 0">${esc(TEXTO_SIMILARES)}</p>
+    <label for="ar-similares-frec" style="display:block;margin:6px 0 4px">¿Cada cuánto?</label>
+    <select id="ar-similares-frec"><option value="semanal" ${s.frecuencia === 'semanal' ? 'selected' : ''}>Una vez por semana (como máximo)</option><option value="mensual" ${s.frecuencia === 'mensual' ? 'selected' : ''}>Una vez por mes (como máximo)</option></select>
+    ${s.estado === 'error' ? '<div class="pu-error" role="alert" style="margin-top:8px">No pudimos guardarlo. Inténtalo de nuevo en un momento.</div>' : ''}
+    <button class="pu-main" type="button" id="ar-similares-ok" style="margin-top:8px" ${s.estado === 'enviando' ? 'disabled' : ''}>${s.estado === 'enviando' ? 'Un momento…' : 'Sí, avísenme'}</button></details>`;
+}
+async function aceptarSimilares() {
+  state.similares.estado = 'enviando'; state.similares.abierto = true; render();
+  const { data, error } = esDemo(state.token) ? { data: { ok: true } } : await supabase.rpc('agenda_avisos_similares_aceptar', { p_token_cliente: state.token, p_frecuencia: state.similares.frecuencia, p_texto: TEXTO_SIMILARES });
+  state.similares.estado = !error && data?.ok ? 'ok' : 'error';
+  render();
+}
+
 const momentoConfirmado = (iso) => new Date(iso).toLocaleString('es-CO', { timeZone: 'America/Bogota', dateStyle: 'long', timeStyle: 'short' });
 
 // Confirmación de asistencia del arrendatario (botón «Confirmo que estaré» del correo y del portal).
@@ -452,7 +490,7 @@ async function confirmarAsistencia(tokenCita) {
   state.errorForm = '';
   render();
   try {
-    const { data, error } = await supabase.rpc(state.rol === 'cliente' ? 'agenda_cliente_confirmar' : 'agenda_arrendatario_confirmar', { p_token: tokenCita });
+    const { data, error } = esDemo(state.token) ? { data: confirmarDemo(state.token) } : await supabase.rpc(state.rol === 'cliente' ? 'agenda_cliente_confirmar' : 'agenda_arrendatario_confirmar', { p_token: tokenCita });
     if (error || !data) throw new Error('No pudimos conectar. Revisa tu internet e inténtalo otra vez.');
     if (data.error) throw new Error(data.error);
     if (state.modo === 'inmueble') {
@@ -477,7 +515,7 @@ function vistaResumen() {
     return `${exito()}<p class="pu-referencia">Inmueble ${esc(state.inmueble.numero)}${state.inmueble.direccion ? `: ${esc(state.inmueble.direccion)}` : ''}</p>${bloqueAcciones()}
       <details class="pu-detalles" id="ar-horario-anterior"><summary>Ver horario anterior y asesor</summary>${tarjetaVisita()}</details>`;
   }
-  return `${tarjetaVisita()}${exito()}${bloqueConfirmacion()}${!state.propuesta && !esArrendatario() ? errorBloque() : ''}${bloqueAcciones()}${enlaceTodas()}${esArrendatario() ? `<details id="ar-horario-habitual" class="pu-detalles"><summary>Horario habitual de visitas</summary>${bloqueHorarioPermitido()}</details>` : ''}`;
+  return `${tarjetaVisita()}${exito()}${bloqueConfirmacion()}${!state.propuesta && !esArrendatario() ? errorBloque() : ''}${bloqueAcciones()}${enlaceTodas()}${bloqueSimilares()}${esArrendatario() ? `<details id="ar-horario-habitual" class="pu-detalles"><summary>Horario habitual de visitas</summary>${bloqueHorarioPermitido()}</details>` : ''}`;
 }
 
 // ---- Vista del inmueble (arrendatario): todas sus visitas y sus franjas --------------------
@@ -1035,6 +1073,9 @@ function cablear() {
   por('ar-reactivar')?.addEventListener('click', () => reactivarVisita());
   document.querySelectorAll('[data-reactivar-fecha]').forEach((b) => b.addEventListener('click', () => reactivarVisita(b.dataset.reactivarFecha, b.dataset.reactivarHora)));
   document.getElementById('ar-motivo-enviar')?.addEventListener('click', () => enviarMotivo((document.getElementById('ar-motivo-texto')?.value || '').trim()));
+  document.getElementById('ar-similares-frec')?.addEventListener('change', (e) => { state.similares.frecuencia = e.target.value; });
+  document.getElementById('ar-similares')?.addEventListener('toggle', (e) => { state.similares.abierto = e.target.open; });
+  document.getElementById('ar-similares-ok')?.addEventListener('click', aceptarSimilares);
   document.querySelectorAll('[data-confirmar]').forEach((b) => b.addEventListener('click', () => confirmarAsistencia(b.dataset.confirmar)));
   por('ar-rechazar')?.addEventListener('click', () => responder(false));
   por('ar-guardar-horario')?.addEventListener('click', guardarHorario);
