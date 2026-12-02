@@ -106,6 +106,11 @@ const diasDesde = (iso, hoy) => Math.round((new Date(hoy + 'T12:00:00') - new Da
 /** Vigente = no cerrado, y (si es terminación) con entrega no pasada hace más de 60 días. */
 const vigente = (c, hoy) => !c.cerrado_en && !ESTADOS_FIN.includes(c.estado) && !(c.tipo === 'asamblea' && c.datos?.fecha_asamblea && c.datos.fecha_asamblea < hoy) && !(c.tipo === 'terminacion' && c.datos?.fecha_entrega && diasDesde(c.datos.fecha_entrega, hoy) > 60);
 const detectadoViejo = (g, hoy) => { if (g.tipo === 'pqr') return estadoPqrDet(g, hoy) !== 'Pendiente de responder'; if (g.tipo === 'asamblea' && fechaAsambleaDet(g)) return fechaAsambleaDet(g) < hoy;  const ult = (g.correos || []).reduce((m, x) => (x.fecha > m ? x.fecha : m), ''); return ult && diasDesde(ult, hoy) > 60; };
+/* La vista normal muestra lo vigente y también lo que pasó en los últimos 3 meses (nunca lo descartado). */
+const DIAS_ATRAS = 92;
+const esReciente = (f, hoy) => { const d = String(f || '').slice(0, 10); return !!d && diasDesde(d, hoy) <= DIAS_ATRAS; };
+const casoReciente = (c, hoy) => !['descartado'].includes(c.estado) && esReciente(fechaClave(c) || c.cerrado_en, hoy);
+const detectadoReciente = (g, hoy) => esReciente((g.tipo === 'asamblea' && fechaAsambleaDet(g)) || (g.correos || []).reduce((m, x) => (x.fecha > m ? x.fecha : m), ''), hoy);
 async function pintarLista(ctx) {
   const { el, supabase, empresaId, escape } = ctx;
   const nCola = await contarCola(ctx);
@@ -125,19 +130,20 @@ async function pintarLista(ctx) {
   }
   const buscar = coincide(ui.texto);
   const todas = data || [];
-  const nFinal = todas.filter((c) => !vigente(c, hoy)).length;
+  const enVista = (c) => vigente(c, hoy) || casoReciente(c, hoy);
+  const nFinal = todas.filter((c) => !enVista(c)).length;
   const { correos: todosCorreos } = await cargarCorreosEmpresa(supabase, empresaId);
   const hist = ui.ver === 'historial';
-  const detectadosTodos = agruparDetectados(todosCorreos, ui.sub, data || []).filter((g) => visibleDet(g) && (ui.ver === 'todos' || (hist ? detectadoViejo(g, hoy) : !detectadoViejo(g, hoy))) && buscar(`${g.titulo} ${g.cod} ${g.contrato} ${dirInmueble(g.cod)}`));
+  const detectadosTodos = agruparDetectados(todosCorreos, ui.sub, data || []).filter((g) => visibleDet(g) && (ui.ver === 'todos' || (hist ? detectadoViejo(g, hoy) : !detectadoViejo(g, hoy) || detectadoReciente(g, hoy))) && buscar(`${g.titulo} ${g.cod} ${g.contrato} ${dirInmueble(g.cod)}`));
   const detectados = detectadosTodos.filter((g) => g.cod); // sin inmueble identificado -> bloque «Por clasificar»
   const porClasificar = detectadosTodos.filter((g) => !g.cod);
-  const filas = [...todas.filter((c) => (ui.ver === 'todos' || (hist ? !vigente(c, hoy) : vigente(c, hoy))) && buscar(textoBuscable(c))), ...detectados.map((g) => comoCaso(g, hist || detectadoViejo(g, hoy)))];
+  const filas = [...todas.filter((c) => (ui.ver === 'todos' || (hist ? !vigente(c, hoy) : enVista(c))) && buscar(textoBuscable(c))), ...detectados.map((g) => comoCaso(g, hist || detectadoViejo(g, hoy)))];
   const vencidos = filas.filter((c) => !c._det && !c.cerrado_en && c.fecha_limite && c.fecha_limite < hoy).length;
   el.innerHTML = `${cabecera(ctx, nCola)}
     <div class="v-filters" style="margin-top:14px;display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
-      <label class="v-field">Ver<select id="caso-ver" class="v-input"><option value="vigentes" ${ui.ver === 'vigentes' ? 'selected' : ''}>Vigentes</option><option value="todos" ${ui.ver === 'todos' ? 'selected' : ''}>Todos (con finalizados)</option><option value="historial" ${ui.ver === 'historial' ? 'selected' : ''}>Anteriores / informe mes a mes</option></select></label>
+      <label class="v-field">Ver<select id="caso-ver" class="v-input"><option value="vigentes" ${ui.ver === 'vigentes' ? 'selected' : ''}>Vigentes y últimos 3 meses</option><option value="todos" ${ui.ver === 'todos' ? 'selected' : ''}>Todos (con finalizados)</option><option value="historial" ${ui.ver === 'historial' ? 'selected' : ''}>Anteriores / informe mes a mes</option></select></label>
       <label class="v-field" style="flex:1;min-width:260px">Buscar<input id="caso-texto" class="v-input" type="search" autocomplete="off" placeholder="N° de inmueble (ej. 518), dirección, conjunto, contrato o nombre" value="${escape(ui.texto)}"></label>
-      <span class="v-muted" style="font-size:13px;padding-bottom:10px">${filas.length} mostrados${ui.ver === 'vigentes' && nFinal ? ` · ${nFinal} finalizados ocultos` : ''}</span>
+      <span class="v-muted" style="font-size:13px;padding-bottom:10px">${filas.length} mostrados${ui.ver === 'vigentes' && nFinal ? ` · ${nFinal} ocultos (más antiguos o descartados)` : ''}</span>
     </div>
     ${error ? `<div class="v-error" role="alert" style="margin-top:12px">${escape(error.message)}</div>` : ''}
     ${ui.mensaje ? `<p class="v-note" role="status" style="margin-top:12px">${escape(ui.mensaje)}</p>` : ''}

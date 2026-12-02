@@ -220,13 +220,13 @@ export function panorama(tipo, filas, f, escape, hoy) {
       const proximos = claves.filter((k) => k !== 'sin-fecha' && k >= mesActual).sort();
       const pasados = claves.filter((k) => k !== 'sin-fecha' && k < mesActual).sort().reverse();
       const bloque = (k) => {
-        const abierto = k === 'sin-fecha' || k >= mesActual;
+        const abierto = k === 'sin-fecha' || k >= mesActual || k === pasados[0]; // el último mes que pasó queda a la vista
         const col = colorMes(k);
         return `<details ${abierto ? 'open' : ''} style="margin-top:16px;border-left:8px solid ${col};background:${col}0D;border-radius:6px;padding:4px 10px 10px"><summary style="cursor:pointer;font-weight:700;font-size:17px;color:${col};text-transform:capitalize;min-height:36px">${escape(rotuloMes(k))} <span style="font-size:13px;font-weight:500;color:var(--v-muted)">(${porMes[k].length})${k < mesActual && k !== 'sin-fecha' ? ' · ya pasó' : ''}</span></summary>
           <div style="display:grid;gap:10px;margin-top:8px">${porMes[k].sort(ord).map((c) => tarjeta(c, hoy, escape)).join('')}</div></details>`;
       };
       const nPas = pasados.reduce((a, k) => a + porMes[k].length, 0);
-      const anteriores = pasados.length ? `<details ${proximos.length || porMes['sin-fecha'] ? '' : 'open'} style="margin-top:16px"><summary style="cursor:pointer;font-weight:700;font-size:16px;min-height:38px;color:${GRIS}">Anteriores · meses que ya pasaron (${nPas})</summary>${pasados.map(bloque).join('')}</details>` : '';
+      const anteriores = pasados.length ? `<details open style="margin-top:16px"><summary style="cursor:pointer;font-weight:700;font-size:16px;min-height:38px;color:${GRIS}">Anteriores · meses que ya pasaron (${nPas})</summary>${pasados.map(bloque).join('')}</details>` : '';
       cuerpo = [...proximos.map(bloque), ...(porMes['sin-fecha'] ? [bloque('sin-fecha')] : []), anteriores].join('');
     }
   }

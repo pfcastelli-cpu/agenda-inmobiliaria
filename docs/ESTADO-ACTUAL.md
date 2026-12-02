@@ -37,6 +37,9 @@ Actualizado: 02-dic-2026. Detalle anterior: `docs/historico/ESTADO-2026-12-02-co
 - Quien da el teléfono de entrada sigue siendo el bot anterior (Apps Script) hasta pasar a «Bot nuevo».
 - Falta cargar en Ajustes de WhatsApp: plantillas (botón y Guardar), números por ciudad, contabilidad y locativas, correo de asesores y responsables por tema; luego probar con el número de prueba.
 
+## Casos: ver el pasado (publicado 2-dic)
+- La vista normal de Casos ahora incluye lo de los últimos 3 meses (`casos-inmuebles.js`, `casos-panorama.js`). Probado con datos de ejemplo; 104/104 y build OK. Los correos archivados empiezan a finales de agosto de 2026.
+
 ## Salida a producción
 - Plan y pruebas: `docs/PLAN-SALIDA-PRODUCCION.md`. Modo de pruebas de correo ACTIVO; WhatsApp en «pruebas»; Laura y Luisa sin acceso.
 - Verificado 2-dic: aplicados SQL 084, 085, 092–096, 103, 110, 120–132; aplicado 133 (2-dic); NO aplicados 111 y 112. Verificación de correo en reservas: encendida. Cron: sin fallos en 7 días.
