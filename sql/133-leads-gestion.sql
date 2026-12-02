@@ -1,5 +1,5 @@
 -- 133 · Gestión de leads desde la plataforma: marcar atendido, asignar inmueble a mano (solo cuando el sistema no pudo)
--- y dejar constancia del correo «ya no está disponible, mira estas opciones».
+-- dejar constancia del correo «ya no está disponible, mira estas opciones» y de si el anuncio sigue publicado.
 -- Requiere sql/110. Solo aditivo. Aplicar con autorización de Felipe.
 
 alter table public.agenda_leads
@@ -7,7 +7,9 @@ alter table public.agenda_leads
   add column if not exists atendido_por uuid,
   add column if not exists nota text,
   add column if not exists opciones_enviadas_en timestamptz,
-  add column if not exists opciones_inmuebles integer[];
+  add column if not exists opciones_inmuebles integer[],
+  add column if not exists anuncio_estado text check (anuncio_estado in ('publicado', 'retirado', 'sin_comprobar')), -- función verificar-anuncios
+  add column if not exists anuncio_revisado_en timestamptz;
 
 -- Marca (o desmarca) un lead como atendido. Solo administrador o coordinador de la empresa del lead.
 create or replace function public.agenda_lead_atender(p_id uuid, p_atendido boolean, p_nota text default null)

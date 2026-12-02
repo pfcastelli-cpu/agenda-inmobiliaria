@@ -27,3 +27,5 @@
 #visita-app .ld-opciones { display: grid; gap: 8px; max-height: 240px; overflow-y: auto; padding: 10px; border: 1px solid var(--v-line); border-radius: 12px; }
 #visita-app .ld-dialogo iframe { width: 100%; height: 360px; border: 1px solid var(--v-line); border-radius: 12px; background: #fff; }
 @media (max-width: 600px) { #visita-app .ld-buscar { grid-column: auto; } }
+#visita-app .ld-chip[data-anuncio="retirado"] { border-color: light-dark(#2e7d4f, #8fd4a8); color: light-dark(#1f6038, #a6e3bc); }
+#visita-app .ld-chip[data-anuncio="publicado"] { border-color: light-dark(#b3261e, #f2a29d); color: light-dark(#8c1d17, #f6bab6); }

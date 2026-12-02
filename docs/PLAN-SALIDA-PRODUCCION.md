@@ -25,21 +25,25 @@ Cada fallo se reporta en «Ayuda» (ticket) con: pantalla, qué se pulsó, qué 
 - [ ] Menú Leads → «Enlaces con errores»: despublicar o corregir cada anuncio de la lista.
 
 ### 4. Ensayo de importación
-- [ ] Exportar el calendario actual (.ics) y subirlo en Configuración → Importar citas **solo hasta la vista previa**: revisar cuántas quedan sin inmueble.
+Hay dos vías y **las dos traen nombre, celular y correo del cliente**.
 
-Límites del importador que hay que conocer:
-- Las citas importadas **no traen celular ni correo del cliente**: no recibirán recordatorio, enlace de la visita ni encuesta.
-- Se omiten las repetitivas, canceladas y de todo el día; máximo 500 por archivo.
-- Una cita sin número de inmueble solo entra como captación.
-- Volver a importar salta las ya importadas, pero **no actualiza** las que se movieron o cancelaron. Por eso la importación definitiva se hace una sola vez, el día de salida.
+**A. Directo desde Google Calendar (recomendada).** Apps Script, proyecto «SEDI A SUPABASE».
+- [ ] Pegar la versión nueva de `sincronizacion/importar-calendar-y-bot.gs`.
+- [ ] Ejecutar `PRUEBA_agendaEnSeco()` (no guarda) y revisar cuántas quedan sin inmueble o sin asesor.
+- `importarCitasAAgenda()` agrega las nuevas, mueve las que cambiaron de fecha u hora y cancela las futuras importadas que se borraron en Calendar. Solo mira desde `IMPORTAR_DESDE` (si falta: hoy) hasta 90 días adelante. Los eventos repetitivos no se mueven solos.
+
+**B. Archivo .ics** (Configuración → Importar citas): para calendarios que no son de esos tres, p. ej. Outlook.
+- Muestra nombre, celular y correo en la vista previa y se pueden corregir antes de importar.
+- Omite las repetitivas, canceladas y de todo el día; máximo 500 por archivo. Sin número de inmueble solo entra como captación.
+- Salta lo ya importado por cualquiera de las dos vías, pero no actualiza lo que se movió.
 
 ## Día de salida (en este orden)
 1. [ ] Avisar al equipo la hora de corte. Desde ahí nadie crea citas en el sistema anterior.
 2. [ ] Cerrar la reserva del sistema anterior (formulario / enlaces del sitio web).
 3. [ ] Apagar la macro vieja de leads (`actualizarNumeroInmueble` y sus activadores).
 4. [ ] Cancelar las citas de prueba (no se borran; `docs/LIMPIAR-PRUEBAS.md`).
-5. [ ] Importar el calendario actual (.ics), asesor por asesor, y comparar el número de citas futuras.
-6. [ ] Completar celular y correo en las visitas de los próximos días.
+5. [ ] Ejecutar `importarCitasAAgenda()` y comparar el número de citas futuras por asesor.
+6. [ ] Revisar en las visitas de los próximos días que tengan celular y correo.
 7. [ ] Apagar el modo de pruebas de correo (**solo con orden de Felipe**).
 8. [ ] Encender el correo a leads nuevos (`LEADS_ENVIAR_CORREO=si`). Los leads viejos no se reenvían.
 9. [ ] WhatsApp: pasar de «pruebas» a «nuevo» y desactivar el bot anterior.

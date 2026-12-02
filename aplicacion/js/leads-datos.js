@@ -1,4 +1,7 @@
 // Lógica pura del módulo «Leads» (sin DOM ni base): agrupar enlaces con errores y sugerir inmuebles parecidos.
+import { urlAnuncio } from '../../supabase/functions/_shared/anuncios.ts';
+
+export { urlAnuncio };
 export const PORTALES = { ciencuadras: 'Ciencuadras', metrocuadrado: 'Metrocuadrado', fincaraiz: 'Fincaraíz', web: 'Página web', whatsapp: 'WhatsApp', otro: 'Otro' };
 export const ESTADOS = {
   nuevo: 'Identificado', enviado: 'Correo enviado', sin_inmueble: 'Sin inmueble', ambiguo: 'Varios inmuebles', revisar: 'Revisar',
@@ -30,6 +33,14 @@ export function sugerencia(estado) {
   return '';
 }
 
+/** Qué hacer según el problema y lo que se vio al entrar al anuncio. */
+export function consejoAnuncio(estado, anuncio) {
+  if (anuncio === 'retirado') return 'El anuncio ya no está publicado: no hay nada que corregir en el portal. A quien siga sin respuesta, envíale opciones.';
+  if (anuncio === 'publicado') return `El anuncio sigue publicado. ${sugerencia(estado)}`;
+  return sugerencia(estado);
+}
+export const ANUNCIO = { publicado: 'Sigue publicado', retirado: 'Ya no está publicado', sin_comprobar: 'No se pudo comprobar: ábrelo' };
+
 /** Un renglón por anuncio con problema (portal + código), con cuántas personas ha afectado. */
 export function agruparErrores(leads) {
   const mapa = new Map();
@@ -38,17 +49,18 @@ export function agruparErrores(leads) {
     const clave = `${l.portal}|${l.codigo_portal || l.url_portal || l.id}`;
     let g = mapa.get(clave);
     if (!g) {
-      g = { clave, portal: l.portal, codigo: l.codigo_portal || '', url: '', estado: l.estado, motivo: l.motivo || '', numero: l.numero_inmueble || null, total: 0, personas: new Set(), sinResponder: 0, ultimo: l.recibido_en, leads: [] };
+      g = { clave, portal: l.portal, codigo: l.codigo_portal || '', url: '', anuncio: '', revisado: '', estado: l.estado, motivo: l.motivo || '', numero: l.numero_inmueble || null, total: 0, personas: new Set(), sinResponder: 0, ultimo: l.recibido_en, leads: [] };
       mapa.set(clave, g);
     }
     g.total += 1;
     g.personas.add(l.email_norm || l.telefono_norm || l.id);
     if (!l.atendido_en && !l.opciones_enviadas_en) g.sinResponder += 1;
     if (!g.url) g.url = urlSegura(l.url_portal);
+    if (l.anuncio_revisado_en && String(l.anuncio_revisado_en) > g.revisado) { g.revisado = String(l.anuncio_revisado_en); g.anuncio = l.anuncio_estado || ''; }
     if (String(l.recibido_en) >= String(g.ultimo)) { g.ultimo = l.recibido_en; g.estado = l.estado; g.motivo = l.motivo || ''; }
     g.leads.push(l);
   }
-  return [...mapa.values()].map((g) => ({ ...g, personas: g.personas.size }))
+  return [...mapa.values()].map((g) => ({ ...g, personas: g.personas.size, url: g.url || urlAnuncio(g.portal, g.codigo) }))
     .sort((a, b) => String(b.ultimo).localeCompare(String(a.ultimo)));
 }
 

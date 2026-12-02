@@ -184,8 +184,9 @@ function crearActivadores() {
 /**
  * ===== IMPORTAR A LA AGENDA (con datos del cliente) — autorizado por Felipe el 2026-11-05 =====
  * Copia las citas de los Calendar DIRECTO a la tabla agenda_citas (nombre, correo y teléfono incluidos), para ver todo en
- * citas.patrimonios.co. Es seguro correrla varias veces: salta las que ya existen (evento_calendar_id) y solo actualiza
- * las que se cancelaron en Calendar. No envía correos por sí sola.
+ * citas.patrimonios.co. Es seguro correrla varias veces: no repite las que ya existen (evento_calendar_id), mueve las que
+ * cambiaron de fecha u hora en Calendar y cancela las futuras importadas que allí se borraron (solo dentro de la ventana
+ * de lectura). No envía correos por sí sola.
  * Antes de correrla: poner IMPORTAR_DESDE = 2026-01-01 en las propiedades del script.
  * Orden: 1) PRUEBA_agendaEnSeco() (no guarda, muestra cuántas y cuáles no encuentran inmueble)  2) importarCitasAAgenda().
  */
@@ -234,19 +235,23 @@ function PRUEBA_agendaEnSeco() {
 
 function importarCitasAAgenda() {
   const cfg = propsImp_(), v = ventana_(cfg), mapa = mapaAgenda_(cfg);
-  const existentes = {};
+  const existentes = {}, repetidos = {};
   for (let off = 0; ; off += 1000) {
-    const lote = rest_(cfg, 'get', 'agenda_citas?select=id,evento_calendar_id,estado&evento_calendar_id=not.is.null&empresa_id=eq.' + cfg.empresaId + '&limit=1000&offset=' + off);
-    lote.forEach(c => { existentes[c.evento_calendar_id] = c; });
+    const lote = rest_(cfg, 'get', 'agenda_citas?select=id,evento_calendar_id,estado,fecha,hora_inicio,hora_fin,notas&evento_calendar_id=not.is.null&empresa_id=eq.' + cfg.empresaId + '&order=id&limit=1000&offset=' + off);
+    lote.forEach(c => { if (existentes[c.evento_calendar_id]) repetidos[c.evento_calendar_id] = true; existentes[c.evento_calendar_id] = c; });
     if (lote.length < 1000) break;
   }
-  const nuevas = [], visto = {}; let fallos = 0;
+  // También se reconocen las que ya entraron por el importador .ics de la plataforma (mismo identificador con «ics:»).
+  const yaEsta = id => existentes[id] || existentes['ics:' + id];
+  const nuevas = [], visto = {}, enCalendar = {}; let fallos = 0;
   CALENDARIOS.forEach(cal => {
     CalendarApp.getCalendarById(cal.id).getEvents(v.desde, v.hasta).forEach(ev => {
       const pb = parsearDescripcion_(ev.getDescription());
       if (!pb.email && !pb.telefono && !pb.inmueble) return;
-      visto[ev.getId()] = true;
-      if (!existentes[ev.getId()]) nuevas.push(citaDeEvento_(ev, cal, pb, mapa, cfg.empresaId));
+      const id = ev.getId(), cita = citaDeEvento_(ev, cal, pb, mapa, cfg.empresaId);
+      visto[id] = true;
+      (enCalendar[id] = enCalendar[id] || []).push(cita);
+      if (!yaEsta(id)) nuevas.push(cita);
     });
   });
   const hoy = Utilities.formatDate(new Date(), TZ_IMP, 'yyyy-MM-dd');
@@ -259,11 +264,25 @@ function importarCitasAAgenda() {
   }
   // Las de hoy en adelante van una por una: si chocan con otra, se registra en el log y se sigue.
   futuras.forEach(c => { try { rest_(cfg, 'post', 'agenda_citas', [c], { Prefer: 'return=minimal' }); } catch (e) { fallos++; Logger.log('FALLÓ ' + c.evento_calendar_id + ' ' + c.fecha + ': ' + e.message); } });
-  // Citas que se borraron en Calendar: quedan canceladas (no se borran de la base).
-  let canceladas = 0;
+  // Solo se tocan citas que este script importó, de hoy en adelante y dentro de la ventana leída: nada creado en la
+  // plataforma, nada del pasado y nada que quede fuera de lo que se miró en Calendar.
+  const hasta = Utilities.formatDate(v.hasta, TZ_IMP, 'yyyy-MM-dd');
+  const propia = (id, c) => c.estado === 'confirmada' && id.indexOf('ics:') !== 0 && /^Importada de Google Calendar/.test(c.notas || '') && c.fecha >= hoy && c.fecha < hasta;
+  let canceladas = 0, movidas = 0;
   Object.keys(existentes).forEach(id => {
     const c = existentes[id];
-    if (!visto[id] && c.estado === 'confirmada') { rest_(cfg, 'patch', 'agenda_citas?id=eq.' + c.id, { estado: 'cancelada', motivo_cancelacion: 'Eliminada en Google Calendar' }, { Prefer: 'return=minimal' }); canceladas++; }
+    if (!propia(id, c)) return;
+    try {
+      if (!visto[id]) {
+        rest_(cfg, 'patch', 'agenda_citas?id=eq.' + c.id, { estado: 'cancelada', motivo_cancelacion: 'Eliminada en Google Calendar' }, { Prefer: 'return=minimal' }); canceladas++;
+        return;
+      }
+      // Los eventos repetitivos comparten identificador: no se mueven solos.
+      if (repetidos[id] || enCalendar[id].length !== 1) return;
+      const n = enCalendar[id][0];
+      if (n.fecha === c.fecha && n.hora_inicio === c.hora_inicio && n.hora_fin === c.hora_fin) return;
+      rest_(cfg, 'patch', 'agenda_citas?id=eq.' + c.id, { fecha: n.fecha, hora_inicio: n.hora_inicio, hora_fin: n.hora_fin }, { Prefer: 'return=minimal' }); movidas++;
+    } catch (e) { fallos++; Logger.log('FALLÓ al actualizar ' + id + ' ' + c.fecha + ': ' + e.message); }
   });
-  Logger.log('Listo. Nuevas: ' + nuevas.length + ' (pasadas ' + pasadas.length + ', futuras ' + futuras.length + ') · fallos: ' + fallos + ' · canceladas: ' + canceladas);
+  Logger.log('Listo. Nuevas: ' + nuevas.length + ' (pasadas ' + pasadas.length + ', futuras ' + futuras.length + ') · fallos: ' + fallos + ' · movidas: ' + movidas + ' · canceladas: ' + canceladas);
 }

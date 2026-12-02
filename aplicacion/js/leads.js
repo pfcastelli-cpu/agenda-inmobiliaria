@@ -1,9 +1,13 @@
 // Menú «Leads»: lo que ha llegado por los portales y, aparte, los anuncios que están generando errores (portales y
 // WhatsApp). Datos: agenda_leads (sql/110) y acciones de sql/133 + función «responder-lead». Solo administración y coordinación.
-import { PORTALES, ESTADOS, POR_RESOLVER, CON_OPCIONES, sinTildes, urlSegura, telefonoWa, sugerencia, agruparErrores, sugerirInmuebles, pistasDelLead } from './leads-datos.js';
+import { PORTALES, ESTADOS, POR_RESOLVER, CON_OPCIONES, sinTildes, urlSegura, telefonoWa, agruparErrores, consejoAnuncio, ANUNCIO, urlAnuncio, sugerirInmuebles, pistasDelLead } from './leads-datos.js';
 
 const filtros = { pestana: 'leads', dias: '30', portal: '', estado: '', atencion: 'pendientes', texto: '' };
 const PAGINA = 50;
+const CADA_CUANTO = 12 * 3600000;               // un anuncio se vuelve a mirar solo pasado este tiempo
+let ultimaRevisionSola = 0;                     // la revisión automática no se repite al repintar
+const enlacesRevisados = new Map();             // enlaces de WhatsApp: no se guardan en la base
+const marca = (estado) => (estado ? `<span class="ld-chip" data-anuncio="${estado}">${ANUNCIO[estado] || ''}</span>` : '');
 
 const cuando = (iso) => new Date(iso).toLocaleString('es-CO', { timeZone: 'America/Bogota', day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' });
 const pesos = (n) => (n ? '$' + Math.round(n).toLocaleString('es-CO') : '');
@@ -55,7 +59,9 @@ export async function renderLeads(ctx) {
   let visibles = PAGINA;
 
   const opt = (v, t, sel) => `<option value="${escape(v)}" ${sel === v ? 'selected' : ''}>${escape(t)}</option>`;
-  const grupos = agruparErrores(leads);
+  let grupos = agruparErrores(leads);
+  const puedeRevisar = leads.length > 0 && 'anuncio_estado' in leads[0];
+  let revisando = false;
   const nErrores = grupos.length + wa.length;
 
   el.innerHTML = `<div class="ld">
@@ -95,9 +101,9 @@ export async function renderLeads(ctx) {
   const tarjeta = (l) => {
     const inm = porNumero.get(l.numero_inmueble);
     const wa57 = telefonoWa(l.telefono);
-    const url = urlSegura(l.url_portal);
+    const url = urlSegura(l.url_portal) || urlAnuncio(l.portal, l.codigo_portal);
     return `<article class="ld-tarjeta" data-id="${l.id}">
-      <header><strong>${escape(l.nombre || 'Sin nombre')}</strong><span class="ld-chip" data-estado="${escape(l.estado)}">${escape(ESTADOS[l.estado] || l.estado)}</span>
+      <header><strong>${escape(l.nombre || 'Sin nombre')}</strong><span class="ld-chip" data-estado="${escape(l.estado)}">${escape(ESTADOS[l.estado] || l.estado)}</span>${CON_OPCIONES.includes(l.estado) ? marca(l.anuncio_estado) : ''}
         <span class="v-muted">${escape(PORTALES[l.portal] || l.portal)} · ${escape(cuando(l.recibido_en))}</span></header>
       <p>${l.numero_inmueble ? `<strong>Inmueble ${l.numero_inmueble}</strong>${inm ? ` · ${escape(resumenInm(inm))}` : ''}` : `<span class="v-muted">Código del portal: ${escape(l.codigo_portal || 'no viene')}</span>`}</p>
       <p class="v-muted">${escape([l.telefono, l.email].filter(Boolean).join(' · ') || 'Sin datos de contacto')}</p>
@@ -137,12 +143,13 @@ export async function renderLeads(ctx) {
     const g = grupos.filter((x) => !filtros.portal || x.portal === filtros.portal);
     const filasWa = filtros.portal && filtros.portal !== 'whatsapp' ? [] : wa;
     lista.innerHTML = `<p class="v-muted">Cada renglón es un anuncio que hay que corregir o despublicar. Los clientes que escriben por ahí no se pueden atender solos.</p>
-      ${g.length ? '<button type="button" class="v-btn" data-copiar>Copiar la lista</button>' : ''}
+      <div class="ld-acciones">${puedeRevisar && (g.length || filasWa.some((c) => c.enlace)) ? `<button type="button" class="v-btn v-primary" data-revisar ${revisando ? 'disabled' : ''}>${revisando ? 'Revisando anuncios…' : 'Revisar si siguen publicados'}</button>` : ''}
+      ${g.length ? '<button type="button" class="v-btn" data-copiar>Copiar la lista</button>' : ''}</div>
       ${g.map((x) => `<article class="ld-tarjeta" data-grupo="${escape(x.clave)}">
-        <header><strong>${escape(PORTALES[x.portal] || x.portal)} · ${escape(x.codigo || 'sin código')}</strong><span class="ld-chip" data-estado="${escape(x.estado)}">${escape(ESTADOS[x.estado] || x.estado)}</span></header>
+        <header><strong>${escape(PORTALES[x.portal] || x.portal)} · ${escape(x.codigo || 'sin código')}</strong><span class="ld-chip" data-estado="${escape(x.estado)}">${escape(ESTADOS[x.estado] || x.estado)}</span>${marca(x.anuncio)}</header>
         <p>${x.total} ${x.total === 1 ? 'mensaje' : 'mensajes'} de ${x.personas} ${x.personas === 1 ? 'persona' : 'personas'} · último ${escape(cuando(x.ultimo))} · ${x.sinResponder} sin responder</p>
         <p class="ld-motivo">${escape(x.motivo)}</p>
-        <p class="v-muted">${escape(sugerencia(x.estado))}</p>
+        <p class="v-muted">${escape(consejoAnuncio(x.estado, x.anuncio))}${x.revisado ? ` Revisado ${escape(cuando(x.revisado))}.` : ''}</p>
         <div class="ld-acciones">
           ${x.url ? `<a class="v-btn" target="_blank" rel="noopener noreferrer" href="${escape(x.url)}">${icon('external-link')}Ver anuncio</a>` : ''}
           <button type="button" class="v-btn" data-ver="${escape(x.codigo || x.numero || '')}">Ver las personas</button>
@@ -150,11 +157,33 @@ export async function renderLeads(ctx) {
       </article>`).join('')}
       <h2>WhatsApp: el bot no encontró el inmueble</h2>
       ${filasWa.length ? filasWa.map((c) => `<article class="ld-tarjeta">
-        <header><strong>${escape(c.nombre || c.telefono)}</strong><span class="v-muted">${c.ultimo_en ? escape(cuando(c.ultimo_en)) : ''}</span></header>
+        <header><strong>${escape(c.nombre || c.telefono)}</strong>${marca(enlacesRevisados.get(c.enlace))}<span class="v-muted">${c.ultimo_en ? escape(cuando(c.ultimo_en)) : ''}</span></header>
         <p class="v-muted">${escape(String(c.ultimo_texto || '').slice(0, 200))}</p>
         <div class="ld-acciones">${c.enlace ? `<a class="v-btn" target="_blank" rel="noopener noreferrer" href="${escape(c.enlace)}">${icon('external-link')}Enlace que envió</a>` : ''}
           ${telefonoWa(c.telefono) ? `<a class="v-btn" target="_blank" rel="noopener" href="https://wa.me/${telefonoWa(c.telefono)}">${icon('message-circle')}Escribirle</a>` : ''}</div>
       </article>`).join('') : '<p class="v-muted">Sin casos por ahora.</p>'}`;
+  };
+
+  // Entra a los anuncios (función «verificar-anuncios») y anota cuáles siguen publicados.
+  const revisar = async (forzar) => {
+    if (revisando) return;
+    revisando = true; aviso(''); pintar();
+    const enlaces = wa.map((c) => c.enlace).filter(Boolean);
+    const { data, error } = await supabase.functions.invoke('verificar-anuncios', { body: { empresa_id: empresaId, forzar, enlaces } });
+    revisando = false;
+    if (!caja.isConnected) return;
+    if (error || !data?.ok) { pintar(); aviso('No se pudieron revisar los anuncios. Ábrelos con «Ver anuncio».'); return; }
+    for (const a of data.anuncios) {
+      for (const l of leads) {
+        if (a.codigo ? l.portal === a.portal && l.codigo_portal === a.codigo : l.id === a.lead_id) Object.assign(l, { anuncio_estado: a.estado, anuncio_revisado_en: a.revisado_en });
+      }
+    }
+    for (const e of data.enlaces) enlacesRevisados.set(e.url, e.estado);
+    grupos = agruparErrores(leads);
+    pintar();
+    const retirados = data.anuncios.filter((a) => a.estado === 'retirado').length;
+    const publicados = data.anuncios.filter((a) => a.estado === 'publicado').length;
+    if (forzar || data.anuncios.length) aviso(`Revisados ${data.anuncios.length} anuncios: ${publicados} siguen publicados y ${retirados} ya no.${data.pendientes ? ` Faltan ${data.pendientes}: vuelve a pulsar.` : ''}`);
   };
 
   const pintar = () => {
@@ -162,6 +191,8 @@ export async function renderLeads(ctx) {
     caja.querySelectorAll('[data-solo="leads"]').forEach((x) => { x.hidden = filtros.pestana !== 'leads'; });
     if (filtros.pestana === 'leads') pintarLeads(); else pintarErrores();
     refreshIcons();
+    const vencidos = grupos.some((g) => g.portal !== 'ciencuadras' && (!g.revisado || Date.now() - Date.parse(g.revisado) > CADA_CUANTO));
+    if (filtros.pestana === 'errores' && puedeRevisar && vencidos && Date.now() - ultimaRevisionSola > 600000) { ultimaRevisionSola = Date.now(); revisar(false); }
   };
 
   const cerrar = () => dialogo.close();
@@ -256,8 +287,9 @@ export async function renderLeads(ctx) {
       caja.querySelector('[data-f=texto]').value = filtros.texto; caja.querySelector('[data-f=estado]').value = ''; caja.querySelector('[data-f=atencion]').value = '';
       pintar(); return;
     }
+    if (b.hasAttribute('data-revisar')) { await revisar(true); return; }
     if (b.hasAttribute('data-copiar')) {
-      const texto = grupos.map((x) => `${PORTALES[x.portal] || x.portal} | ${x.codigo || 'sin código'} | ${x.total} mensajes | ${x.motivo} | ${x.url}`).join('\n');
+      const texto = grupos.map((x) => `${PORTALES[x.portal] || x.portal} | ${x.codigo || 'sin código'} | ${x.total} mensajes | ${ANUNCIO[x.anuncio] || 'sin revisar'} | ${x.motivo} | ${x.url}`).join('\n');
       try { await navigator.clipboard.writeText(texto); aviso('Lista copiada.'); } catch { aviso('El navegador no dejó copiar.'); }
       return;
     }

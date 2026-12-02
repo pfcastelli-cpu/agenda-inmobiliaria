@@ -1,3 +1,4 @@
+import { contactoDeEvento, equipoDe, idsDeEvento, textoPlano } from './importar-contacto.js';
 import { htmlContactoEmpresa, montarContactoEmpresa } from './contacto-empresa.js';
 const CAMPOS_CFG={logo_url:'el enlace del logo debe empezar por https://',enlace_documentos:'el enlace de documentos debe empezar por https://',imagen_correo_url:'la imagen de los correos debe empezar por https://',color_principal:'el color principal no es válido',color_accion:'el color de acción no es válido',nombre_comercial:'el nombre comercial debe tener entre 1 y 120 caracteres',duracion_visita_minutos:'la duración de la visita debe estar entre 15 y 240 minutos',contacto_empresa:'los datos de contacto tienen un formato no válido',pruebas_destino:'con el modo de pruebas activo debe haber un correo de pruebas',radio_zona_km:'el radio de zona debe ser mayor que 0'};
 function motivoGuardado(e){const m=String(e?.message||'');const c=/constraint "([^"]+)"/.exec(m)?.[1]||'';const k=Object.keys(CAMPOS_CFG).find(x=>c.includes(x));if(k)return CAMPOS_CFG[k]+'.';if(/row-level security|permission denied/i.test(m))return 'su usuario no tiene permiso para cambiar esta configuración.';if(/Failed to fetch|NetworkError/i.test(m))return 'sin conexión.';return (m||'error desconocido').slice(0,160);}
@@ -189,6 +190,7 @@ async function importarTab(){
  el.innerHTML=`<h2>Importar citas desde un calendario</h2>
  <p>Sirve con <strong>Google Calendar</strong>, <strong>Outlook / Microsoft 365</strong> y cualquier calendario que exporte un archivo <code>.ics</code>. Primero verás una vista previa y eliges qué importar; no se envía ningún correo a los clientes.</p>
  <p class="ad-note"><strong>Google:</strong> calendar.google.com → Configuración → Importar y exportar → Exportar (descarga un .zip: descomprímelo y usa el .ics). <strong>Outlook:</strong> Calendario → Archivo → Guardar calendario (.ics).</p>
+ <p class="ad-note">Se leen el <strong>nombre, celular y correo del cliente</strong> cuando el evento los trae (bloque «Booked by» de las reservas o el invitado externo). Puedes corregirlos en la vista previa antes de importar.</p>
  <p class="ad-note">Cada cita necesita un inmueble: se detecta si el título o la descripción trae su número (por ejemplo <code>Inmueble 71</code>, <code>Inmueble Nº 71</code> o <code>Visita #71</code>; un <code>#</code> dentro de una dirección no cuenta). Las que no lo traen quedan desmarcadas; solo se pueden importar como Captación. Las citas repetitivas, canceladas y de todo el día se omiten. Si vuelves a importar el mismo archivo, las citas ya importadas se saltan solas.</p>
  <div class="ad-grid"><label>Archivo .ics<input type="file" id="imp-archivo" accept=".ics,text/calendar"></label>
  <label>Asesor por defecto<select id="imp-asesor">${importar.asesores.map(a=>`<option value="${a.id}">${esc(a.nombre)}</option>`).join('')}</select></label></div>
@@ -203,12 +205,14 @@ function importarPreparar(texto,el){
  const incluirPasadas=el.querySelector('#imp-pasadas').checked;const porNumero=new Map(importar.inmuebles.map(i=>[i.numero_inmueble,i]));
  const porCorreo=new Map();for(const a of importar.asesores)for(const c of [a.correo,...(a.correos_adicionales||'').split(';')]){const k=(c||'').trim().toLowerCase();if(k)porCorreo.set(k,a.id);}
  const porDefecto=el.querySelector('#imp-asesor').value;
+ const equipo=equipoDe([config.correo_remitente_email,config.correo_contacto,...importar.asesores.flatMap(a=>[a.correo,a.correos_adicionales])]);
  importar.omitidos=omitidos;
  importar.filas=eventos.filter(e=>incluirPasadas||e.fecha>=hoy).sort((a,b)=>(a.fecha+a.horaInicio).localeCompare(b.fecha+b.horaInicio)).slice(0,500).map(e=>{
-  const texto2=e.titulo+' '+e.descripcion;const m=/inmueble\s*(?:n[°ºo.]*)?\s*(\d{1,6})\b/i.exec(texto2)||/(?:^|visita\s+)#\s*(\d{1,6})\b/i.exec(texto2);
-  const inm=m?porNumero.get(Number(m[1])):null;
+  const contacto=contactoDeEvento(e,equipo);
+  const texto2=e.titulo+' '+textoPlano(e.descripcion);const m=/inmueble\s*(?:n[°ºo.]*)?\s*(\d{1,6})\b/i.exec(texto2)||/(?:^|visita\s+)#\s*(\d{1,6})\b/i.exec(texto2);
+  const inm=porNumero.get(contacto.inmueble??Number(m?.[1]));
   const asesorId=e.correos.map(c=>porCorreo.get(c)).find(Boolean)||porDefecto;
-  return {...e,inmuebleId:inm?inm.id:null,inmuebleNumero:inm?inm.numero_inmueble:null,asesorId,tipo:inm?'visita_cliente':'captacion',marcada:!!inm};
+  return {...e,cliente:contacto,inmuebleId:inm?inm.id:null,inmuebleNumero:inm?inm.numero_inmueble:null,asesorId,tipo:inm?'visita_cliente':'captacion',marcada:!!inm};
  });
  importarRender(el);
 }
@@ -216,13 +220,14 @@ function importarRender(el){
  const box=el.querySelector('#imp-resultado');const f=importar.filas;const o=importar.omitidos||{};
  const resumenOmitidos=[o.recurrentes?`${o.recurrentes} repetitivas`:'',o.cancelados?`${o.cancelados} canceladas`:'',o.todoElDia?`${o.todoElDia} de todo el día`:'',o.invalidos?`${o.invalidos} ilegibles`:''].filter(Boolean).join(', ');
  if(!f.length){box.innerHTML=`<p class="ad-muted">No hay citas para importar en ese archivo${resumenOmitidos?` (omitidas: ${resumenOmitidos})`:''}.</p>`;return;}
- box.innerHTML=`<p><strong>${f.length}</strong> citas encontradas · <strong id="imp-n">${f.filter(x=>x.marcada).length}</strong> marcadas${resumenOmitidos?` · omitidas: ${resumenOmitidos}`:''}${f.length>=500?' · (se muestran las primeras 500)':''}</p>
- <div style="overflow-x:auto"><table class="ad-tabla" style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr><th></th><th>Fecha</th><th>Hora</th><th>Título</th><th>Inmueble</th><th>Tipo</th><th>Asesor</th></tr></thead><tbody>${f.map((x,i)=>`<tr data-i="${i}"><td><input type="checkbox" data-marca ${x.marcada?'checked':''}></td><td>${x.fecha}</td><td>${x.horaInicio}–${x.horaFin}</td><td>${esc(x.titulo||'(sin título)')}${x.ubicacion?`<br><span class="ad-muted">${esc(x.ubicacion)}</span>`:''}</td><td>${x.inmuebleNumero?'#'+x.inmuebleNumero:'<span class="ad-muted">no detectado</span>'}</td><td><select data-tipo>${Object.entries(TIPOS_IMPORTAR).filter(([k])=>x.inmuebleId?k!=='captacion':k==='captacion').map(([k,t])=>`<option value="${k}" ${x.tipo===k?'selected':''}>${t}</option>`).join('')}</select></td><td><select data-asesor>${importar.asesores.map(a=>`<option value="${a.id}" ${a.id===x.asesorId?'selected':''}>${esc(a.nombre)}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div>
+ box.innerHTML=`<p><strong>${f.length}</strong> citas encontradas · <strong id="imp-n">${f.filter(x=>x.marcada).length}</strong> marcadas · ${f.filter(x=>x.cliente.telefono).length} con celular · ${f.filter(x=>x.cliente.email).length} con correo${resumenOmitidos?` · omitidas: ${resumenOmitidos}`:''}${f.length>=500?' · (se muestran las primeras 500)':''}</p>
+ <div style="overflow-x:auto"><table class="ad-tabla" style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr><th></th><th>Fecha</th><th>Hora</th><th>Título</th><th>Cliente (nombre, celular, correo)</th><th>Inmueble</th><th>Tipo</th><th>Asesor</th></tr></thead><tbody>${f.map((x,i)=>`<tr data-i="${i}"><td><input type="checkbox" data-marca ${x.marcada?'checked':''}></td><td>${x.fecha}</td><td>${x.horaInicio}–${x.horaFin}</td><td>${esc(x.titulo||'(sin título)')}${x.ubicacion?`<br><span class="ad-muted">${esc(x.ubicacion)}</span>`:''}</td><td>${[['nombre','nombre'],['telefono','celular'],['email','correo']].map(([k,t])=>`<input data-cliente="${k}" value="${esc(x.cliente[k])}" aria-label="${t} del cliente" placeholder="${t}" style="display:block;min-width:170px;margin:2px 0">`).join('')}</td><td>${x.inmuebleNumero?'#'+x.inmuebleNumero:'<span class="ad-muted">no detectado</span>'}</td><td><select data-tipo>${Object.entries(TIPOS_IMPORTAR).filter(([k])=>x.inmuebleId?k!=='captacion':k==='captacion').map(([k,t])=>`<option value="${k}" ${x.tipo===k?'selected':''}>${t}</option>`).join('')}</select></td><td><select data-asesor>${importar.asesores.map(a=>`<option value="${a.id}" ${a.id===x.asesorId?'selected':''}>${esc(a.nombre)}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div>
  <button class="ad-primary" id="imp-confirmar" type="button" style="margin-top:12px">Importar las marcadas</button>`;
  box.onchange=e=>{const tr=e.target.closest('tr');if(!tr)return;const x=f[Number(tr.dataset.i)];
   if(e.target.matches('[data-marca]'))x.marcada=e.target.checked;
   if(e.target.matches('[data-tipo]'))x.tipo=e.target.value;
   if(e.target.matches('[data-asesor]'))x.asesorId=e.target.value;
+  if(e.target.matches('[data-cliente]'))x.cliente[e.target.dataset.cliente]=e.target.value.trim();
   box.querySelector('#imp-n').textContent=f.filter(y=>y.marcada).length;};
  box.querySelector('#imp-confirmar').onclick=()=>importarConfirmar(el);
 }
@@ -233,10 +238,10 @@ async function importarConfirmar(el){
  const {data:{user}}=await supabase.auth.getUser();
  const hoy=new Date(Date.now()-5*3600000).toISOString().slice(0,10);const completar=el.querySelector('#imp-completar').checked;
  // Saltar las ya importadas antes (mismo UID del calendario).
- const ya=new Set();const uids=marcadas.map(x=>'ics:'+x.uid);
+ const ya=new Set();const uids=marcadas.flatMap(x=>idsDeEvento(x.uid));
  for(let i=0;i<uids.length;i+=100){const {data}=await supabase.from('agenda_citas').select('evento_calendar_id').eq('empresa_id',config.empresa_id).in('evento_calendar_id',uids.slice(i,i+100));for(const r of data||[])ya.add(r.evento_calendar_id);}
- const nuevas=marcadas.filter(x=>!ya.has('ics:'+x.uid));
- const filas=nuevas.map(x=>({empresa_id:config.empresa_id,inmueble_id:x.tipo==='captacion'?null:x.inmuebleId,asesor_id:x.asesorId,fecha:x.fecha,hora_inicio:x.horaInicio,hora_fin:x.horaFin,cliente_nombre:x.tipo==='visita_cliente'?(x.titulo||'Cliente (importado)').slice(0,120):null,cliente_telefono:'',cliente_email:'',estado:completar&&x.fecha<hoy?'completada':'confirmada',evento_calendar_id:'ics:'+x.uid,notas:x.descripcion.slice(0,1000),creado_por:user?.id||null,tipo_cita:x.tipo,titulo:x.titulo.slice(0,200),direccion_libre:x.ubicacion.slice(0,300),ciudad_libre:''}));
+ const nuevas=marcadas.filter(x=>!idsDeEvento(x.uid).some(id=>ya.has(id)));
+ const filas=nuevas.map(x=>({empresa_id:config.empresa_id,inmueble_id:x.tipo==='captacion'?null:x.inmuebleId,asesor_id:x.asesorId,fecha:x.fecha,hora_inicio:x.horaInicio,hora_fin:x.horaFin,cliente_nombre:(x.cliente.nombre||(x.tipo==='visita_cliente'?x.titulo||'Cliente (importado)':'')).slice(0,120)||null,cliente_telefono:x.cliente.telefono.slice(0,30),cliente_email:x.cliente.email.toLowerCase().slice(0,200),estado:completar&&x.fecha<hoy?'completada':'confirmada',evento_calendar_id:'ics:'+x.uid,notas:textoPlano(x.descripcion).slice(0,1000),creado_por:user?.id||null,tipo_cita:x.tipo,titulo:x.titulo.slice(0,200),direccion_libre:x.ubicacion.slice(0,300),ciudad_libre:''}));
  let creadas=0,error=null;
  for(let i=0;i<filas.length;i+=50){const {error:err}=await supabase.from('agenda_citas').insert(filas.slice(i,i+50));if(err){error=err;break;}creadas+=Math.min(50,filas.length-i);}
  const saltadas=marcadas.length-nuevas.length;
