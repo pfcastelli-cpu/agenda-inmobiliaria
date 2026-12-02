@@ -19,8 +19,9 @@ Actualizado: 02-dic-2026. Detalle anterior: `docs/historico/ESTADO-2026-12-02-co
 
 ## Importar citas
 - `importar-contacto.js` (.ics) y `sincronizacion/importar-calendar-y-bot.gs` traen nombre, celular y correo. Importador .ics no probado con un archivo real.
-- Script nuevo pegado y guardado en Apps Script (2-dic). `PRUEBA_agendaEnSeco()`: Bogota 46, Medellin 0, Barranquilla 19; 2 sin inmueble; 0 sin asesor. No se ha corrido `importarCitasAAgenda()`.
-- LOCAL sin publicar: casillas gigantes en la ventana de opciones (`leads.css`) y que el envio de prueba no gaste el unico envio del lead (`responder-lead`, requiere redesplegar CON JWT). No se ha enviado ningun correo de opciones.
+- Script nuevo pegado y guardado en Apps Script (2-dic). `PRUEBA_agendaEnSeco()`: Bogotá 46, Medellín 0, Barranquilla 19; 2 sin inmueble; 0 sin asesor. No se ha corrido `importarCitasAAgenda()`.
+- Publicado 2-dic: casillas de la ventana de opciones y envío de prueba que no gasta el del interesado. Correo de opciones enviado en pruebas con sesión real (registrado como enviado; el lead quedó sin marcar).
+- Mejora pendiente: en anuncios retirados las sugerencias no conocen precio ni habitaciones (el enlace de Metrocuadrado trae habitaciones, baños y garajes).
 
 ## Salida a producción
 - Plan y pruebas: `docs/PLAN-SALIDA-PRODUCCION.md`. Modo de pruebas de correo ACTIVO; WhatsApp en «pruebas»; Laura y Luisa sin acceso.
