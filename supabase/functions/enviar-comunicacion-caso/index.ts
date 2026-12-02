@@ -35,7 +35,7 @@ Deno.serve(async (req) => {
   if (!/^[0-9a-f-]{36}$/i.test(String(b.caso_id || '')) || !PLANTILLAS.includes(b.plantilla) || !dest) return json({ ok: false, error: 'Faltan datos de la carta.' }, 400);
   if (asunto.length < 3 || asunto.length > 200 || html.length < 50 || html.length > 200000) return json({ ok: false, error: 'El asunto o el texto no son válidos.' }, 400);
   if (/<script|javascript:/i.test(html)) return json({ ok: false, error: 'El texto contiene elementos no permitidos.' }, 400);
-  if (/\[[^\]\n]{1,30}\]/.test(html.replace(/<[^>]+>/g, ' '))) return json({ ok: false, error: 'La carta tiene datos sin completar entre corchetes.' }, 400);
+  if (/\[[^\]\n]{1,30}\]/.test(html.replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' '))) return json({ ok: false, error: 'La carta tiene datos sin completar entre corchetes.' }, 400);
 
   const jwt = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
   const { data: u } = await admin.auth.getUser(jwt);
