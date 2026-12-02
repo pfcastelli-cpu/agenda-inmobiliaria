@@ -1,0 +1,29 @@
+/* Menú «Leads». Sin colores fijos de marca: sale de las variables --v-* y --empresa-*. */
+#visita-app .ld .v-pesta { margin: 12px 0; }
+#visita-app .ld [hidden] { display: none !important; }
+#visita-app .ld-barra { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 12px; align-items: end; padding: 12px; border: 1px solid var(--v-line); border-radius: 14px; background: var(--v-surface); }
+#visita-app .ld label { display: grid; gap: 5px; margin: 0; font-size: 13px; font-weight: 600; color: var(--v-text); }
+#visita-app .ld .v-input { margin: 0; width: 100%; }
+#visita-app .ld-buscar { grid-column: span 2; }
+#visita-app .ld-resumen { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0 4px; }
+#visita-app .ld-resumen div { min-width: 120px; padding: 10px 16px; border: 1px solid var(--v-line); border-radius: 14px; background: var(--v-surface); }
+#visita-app .ld-resumen b { display: block; font-size: 24px; color: var(--v-blue); }
+#visita-app .ld-resumen span { font-size: 13px; color: var(--v-muted); }
+#visita-app .ld-tarjeta { margin: 10px 0; padding: 14px 16px; border: 1px solid var(--v-line); border-radius: 14px; background: var(--v-surface); overflow-wrap: anywhere; }
+#visita-app .ld-tarjeta header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: none; border: 0; padding: 0; }
+#visita-app .ld-tarjeta p { margin: 6px 0 0; font-size: 14px; }
+#visita-app .ld-chip { padding: 3px 10px; border: 1px solid var(--v-line); border-radius: 20px; font-size: 12px; font-weight: 600; color: var(--v-text); }
+#visita-app .ld-chip[data-estado="sin_inmueble"], #visita-app .ld-chip[data-estado="ambiguo"], #visita-app .ld-chip[data-estado="revisar"], #visita-app .ld-chip[data-estado="error"] { border-color: light-dark(#b3541e, #f0a875); color: light-dark(#8a3d0f, #f6bd95); }
+#visita-app .ld-motivo { color: light-dark(#8a3d0f, #f6bd95); }
+#visita-app .ld-motivo:empty { display: none; }
+#visita-app .ld-acciones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+#visita-app .ld-acciones a.v-btn { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+#visita-app .ld-acciones svg { width: 16px; height: 16px; }
+#visita-app .ld-dialogo { width: min(640px, 94vw); max-height: 90vh; padding: 20px; border: 1px solid var(--v-line); border-radius: 18px; background: var(--v-surface); color: var(--v-text); }
+#visita-app .ld-dialogo::backdrop { background: rgb(0 0 0 / .5); }
+#visita-app .ld-dialogo h2 { margin: 0 0 8px; }
+#visita-app .ld-dialogo form { display: grid; gap: 10px; }
+#visita-app .ld .ld-check { display: flex; align-items: flex-start; gap: 8px; font-weight: 400; }
+#visita-app .ld-opciones { display: grid; gap: 8px; max-height: 240px; overflow-y: auto; padding: 10px; border: 1px solid var(--v-line); border-radius: 12px; }
+#visita-app .ld-dialogo iframe { width: 100%; height: 360px; border: 1px solid var(--v-line); border-radius: 12px; background: #fff; }
+@media (max-width: 600px) { #visita-app .ld-buscar { grid-column: auto; } }

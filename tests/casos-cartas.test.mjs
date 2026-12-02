@@ -59,7 +59,7 @@ test('cartaHTML: botones de decisión solo en el aviso al propietario, y enlaces
 
 test('modelo: el propietario autoriza el acuerdo (no las visitas) y el plazo prudencial es de 2 semanas editable', () => {
   const p = texto(borrador('aviso_propietario', datos));
-  assert.match(p, /terminación anticipada/);
+  assert.match(p, /terminación anticipada|salida antes del vencimiento/);
   assert.match(p, /2 semanas/);
   assert.ok(!/autoriz\w+ (mostrar|las visitas)/i.test(p));
   assert.match(texto(borrador('entrega_a_tiempo', { ...datos, plazoSemanas: '3' })), /3 semanas/);

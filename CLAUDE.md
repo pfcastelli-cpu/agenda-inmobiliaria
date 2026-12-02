@@ -35,6 +35,7 @@ SaaS). Reemplaza un sistema legado en Google Calendar + Apps Script + Sheets. `P
 - Empresa, sedes, correo, IA, reuniones, accesos, importar -> `aplicacion/js/administracion.js` o módulo `admin-*.js`.
 - Encuesta, opinión, informe del propietario -> `opinion.js` / `propietario.js` + función `enviar-*` relacionada.
 - WhatsApp (bot, bandeja, interruptor, fuera de cobertura) -> `whatsapp-webhook`/`whatsapp-enviar`/`_shared/bot-ia.ts` + `whatsapp-bandeja.js` + `docs/PLAN-BOT-WHATSAPP.md`.
+- Leads de portales y anuncios con errores -> `leads.js`/`leads-datos.js` + funciones `registrar-lead`/`responder-lead` + `sql/110` y `133`.
 - Soporte, tickets, notificaciones, fallos -> `tickets.js`, `soporte.js`, `soporte-comun/`, `fallos-*.js`.
 - Correos que no llegan o destinatario equivocado -> función `enviar-*`/`avisar-*` + `_shared/marca-correo.ts` + `correo_modo_pruebas`.
 - Dato que no guarda, permisos o cruce de citas -> `sql/` correspondiente, RPC, grants y RLS antes del frontend.

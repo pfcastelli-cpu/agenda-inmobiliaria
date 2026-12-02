@@ -44,7 +44,7 @@ test('datos malformados no se convierten en teléfonos ni provocan excepciones',
   }
 });
 test('publicidad solo con identificación, política y canal de baja completos', () => {
-  assert.match(bloqueCaptacion(marcaCorreo(empresaA)), /mailto:contacto@empresa-a\.example/);
+  assert.match(bloqueCaptacion(marcaCorreo(empresaA)), /mailto:privacidad@empresa-a\.example\?subject=/);
   assert.equal(bloqueCaptacion(marcaCorreo(empresaB)), '');
   const c = structuredClone(empresaA); c.contacto_empresa.correo_baja = '';
   assert.match(pieLegal(marcaCorreo(c)), /mailto:contacto@empresa-a\.example\?subject=/);
