@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { agruparErrores, sugerirInmuebles, urlSegura, telefonoWa } from '../aplicacion/js/leads-datos.js';
+import { agruparErrores, sugerirInmuebles, pistasDelLead, resumenPistas, urlSegura, telefonoWa } from '../aplicacion/js/leads-datos.js';
 
 const inm = (n, extra) => ({ id: 'i' + n, numero_inmueble: n, tipo_oferta: 'Arriendo', tipo_inmueble: 'Apartamento', ciudad: 'Bogotá', barrio: 'Cedritos', habitaciones: 3, valor_canon: 2500000, disponible: true, ...extra });
 
@@ -21,4 +21,13 @@ test('sugerencias sin inmueble identificado: usa la dirección del anuncio', () 
 test('enlaces y teléfonos', () => {
   assert.equal(urlSegura('data:text/html,x'), ''); assert.equal(urlSegura('https://x.co/a"b'), '');
   assert.equal(telefonoWa('300 123 4567'), '573001234567'); assert.equal(telefonoWa('123'), '');
+});
+test('anuncio retirado: usa habitaciones, baños y garajes del enlace y calcula el precio por la zona', () => {
+  const x = (n, barrio, canon, extra) => inm(n, { barrio, localidad: 'Usaquén', ciudad: 'Bogotá, D.C.', valor_canon: canon, habitaciones: 2, banos: 3, parqueaderos: 1, ...extra });
+  const lista = [x(1, 'Bella Suiza', 3200000, { disponible: false }), x(2, 'Chicó', 5000000), x(3, 'Cedritos', 3000000), x(4, 'Cedritos', 1400000, { habitaciones: 1, banos: 1, parqueaderos: 0 })];
+  const lead = { url_portal: 'https://x.co/arriendo-apartamento-bogota-usaquen-bella-suiza-2-habitaciones-3-banos-1-garaje/1' };
+  const p = pistasDelLead(lead, lista);
+  assert.deepEqual([p.habitaciones, p.banos, p.garajes, p.valor, p.estimado], [2, 3, 1, 3200000, true]);
+  assert.deepEqual(sugerirInmuebles(lead, lista).map((i) => i.numero_inmueble), [3, 2, 4]);
+  assert.match(resumenPistas(p), /2 habitaciones, 3 baños, 1 garaje, alrededor de \$3\.200\.000 \(calculado por la zona\)/);
 });

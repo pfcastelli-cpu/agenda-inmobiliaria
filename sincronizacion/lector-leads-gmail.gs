@@ -49,7 +49,7 @@ function ejecutarLectorLeadsGmail() {
       try {
         var resp = UrlFetchApp.fetch(url, {
           method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-          headers: { 'x-leads-secret': secreto }, payload: JSON.stringify(lead)
+          headers: { 'x-leads-secret': secreto }, payload: JSON.stringify(prepararLead_(lead))
         });
         if (resp.getResponseCode() === 200) { props.setProperty(clave, String(Date.now())); enviados++; marcarProcesado_(lead.mensaje_id); }
         else { errores++; Logger.log('Lead ciencuadras: HTTP ' + resp.getResponseCode() + ' ' + resp.getContentText().slice(0, 200)); }
@@ -57,6 +57,32 @@ function ejecutarLectorLeadsGmail() {
     });
     Logger.log('Portales · enviados: ' + enviados + ' · ya vistos: ' + yaVistos + ' · con error: ' + errores + ' · ilegibles: ' + r.ilegibles);
   } finally { lock.releaseLock(); }
+}
+
+/**
+ * Una sola vez, a mano: les pone la dirección del anuncio a los leads que ya se habían enviado sin ella (últimos 10 días).
+ * Solo reenvía los que ya constan como registrados; el sistema no los duplica, apenas completa el enlace que falta.
+ */
+function completarEnlacesLeads() {
+  var props = PropertiesService.getScriptProperties();
+  var url = props.getProperty('LEADS_URL');
+  var secreto = props.getProperty('LEADS_SECRET');
+  if (!url || !secreto) throw new Error('Faltan las propiedades LEADS_URL y LEADS_SECRET.');
+  OMITIR_ = false;
+  var todos = leerLeadsCiencuadras_(10).leads.concat(leerLeadsFincaRaiz_(10).leads, leerLeadsMetrocuadrado_(10).leads);
+  var completados = 0, sinEnlace = 0, errores = 0, pendientes = 0, t0 = Date.now();
+  todos.forEach(function (lead) {
+    if (!props.getProperty('LG:' + lead.mensaje_id)) return;   // los no registrados los toma la corrida normal
+    if (Date.now() - t0 > 270000) { pendientes++; return; }
+    prepararLead_(lead);
+    if (!lead.url_portal) { sinEnlace++; return; }
+    try {
+      var r = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+        headers: { 'x-leads-secret': secreto }, payload: JSON.stringify(lead) });
+      if (r.getResponseCode() === 200) completados++; else errores++;
+    } catch (e) { errores++; }
+  });
+  Logger.log('Enlaces · enviados: ' + completados + ' · sin enlace en el correo: ' + sinEnlace + ' · con error: ' + errores + ' · sin alcanzar: ' + pendientes);
 }
 
 /** No envía nada y no guarda datos personales: solo muestra totales en el registro de ejecución. */
@@ -71,6 +97,8 @@ function simularLectorLeadsGmail() {
   });
   Logger.log(JSON.stringify({
     ventana_dias: LG.DIAS_SIMULACION, correos_leidos: r.correos, leads_distintos: r.leads.length,
+    con_enlace_en_el_correo: r.leads.filter(function (l) { return l.enlace_seguimiento; }).length,
+    prueba_de_enlace: r.leads.slice(-3).map(function (l) { return anuncioCiencuadras_(l.enlace_seguimiento) || 'sin enlace'; }),
     ilegibles: r.ilegibles, repetidos_descartados: r.repetidos, codigo_con_formato_raro: sinCodigo,
     por_operacion: porOperacion, por_dia: porDia
   }));
@@ -136,9 +164,41 @@ function extraerLeadCiencuadras_(m) {
     mensaje_id: idDeLead_(nombre, telefono, email, codigo),
     recibido_en: new Date(Number(m.internalDate)).toISOString(),
     nombre: nombre, telefono: telefono, email: email, codigo_portal: codigo, url_portal: '',
+    enlace_seguimiento: enlaceDelCodigoCC_(txt, codigo),   // se convierte en url_portal justo antes de registrar
     operacion: op ? op[1].toLowerCase() : '',
     mensaje: ''   // el cuerpo trae cédula y datos financieros: no se envía
   };
+}
+
+/** El enlace que Ciencuadras pone sobre el «Código del inmueble» (en HTML) o justo debajo (en texto plano). */
+function enlaceDelCodigoCC_(cuerpo, codigo) {
+  var c = String(codigo).replace(/[^\w-]/g, '');
+  var m = new RegExp('<a\\b[^>]*?href\\s*=\\s*["\'](https?:[^"\']+)["\'][^>]*>(?:\\s|&nbsp;|<[^>]*>)*' + c + '(?!\\d)', 'i').exec(cuerpo) ||
+          new RegExp('digo(?: del inmueble)?(?: que le gust.{1,8})?:[\\s*]*' + c + '[\\s*]*<(https?://[^>\\s]+)>', 'i').exec(cuerpo);
+  return m ? m[1].replace(/&amp;/g, '&') : '';
+}
+
+var ANUNCIO_CC_ = /^https?:\/\/(?:www\.)?ciencuadras\.com\/inmueble\/[\w%.-]+-\d{6,12}\/?(?:\?|$)/i;
+
+/** Dirección real del anuncio. Solo abre el enlace de seguimiento de Ciencuadras (SendGrid) y no sigue más allá. '' si no se puede. */
+function anuncioCiencuadras_(enlace) {
+  var url = String(enlace || '');
+  if (!ANUNCIO_CC_.test(url)) {
+    if (!/^https:\/\/[\w-]+\.ct\.sendgrid\.net\/ls\/click\?/i.test(url)) return '';
+    try {
+      var r = UrlFetchApp.fetch(url, { followRedirects: false, muteHttpExceptions: true });
+      var cab = r.getHeaders();
+      url = String(cab.Location || cab.location || '');
+    } catch (e) { return ''; }
+  }
+  return ANUNCIO_CC_.test(url) ? url.split('?')[0].replace(/^http:/i, 'https:') : '';
+}
+
+/** Deja el lead listo para enviar: cambia el enlace de seguimiento por la dirección del anuncio. */
+function prepararLead_(lead) {
+  if (lead.enlace_seguimiento) lead.url_portal = anuncioCiencuadras_(lead.enlace_seguimiento);
+  delete lead.enlace_seguimiento;
+  return lead;
 }
 
 /** Id estable: misma persona + mismo inmueble = mismo lead (igual que hacía la macro vieja), sin guardar datos personales en el id. */
@@ -189,7 +249,9 @@ function simularLectorFincaRaiz() {
   });
   Logger.log(JSON.stringify({
     correos_leidos: r.correos, leads_distintos: r.leads.length, repetidos: r.repetidos, ilegibles: r.ilegibles,
-    faltan: r.faltan, por_operacion: porOp, por_dia: porDia
+    faltan: r.faltan, por_operacion: porOp, por_dia: porDia,
+    con_enlace: r.leads.filter(function (l) { return l.url_portal; }).length,
+    prueba_de_enlace: r.leads.slice(-3).map(function (l) { return l.url_portal || 'sin enlace'; })
   }));
 }
 
@@ -262,11 +324,18 @@ function extraerLeadFincaRaiz_(m) {
     lead: {
       mensaje_id: idDeLeadFR_(nombre, telefono, email, codigo),
       recibido_en: new Date(Number(m.internalDate)).toISOString(),
-      nombre: nombre, telefono: telefono, email: email, codigo_portal: codigo, url_portal: '',
+      nombre: nombre, telefono: telefono, email: email, codigo_portal: codigo, url_portal: anuncioFincaRaiz_(html + ' ' + plano, codigo),
       operacion: op ? op[1].toLowerCase() : '',
       mensaje: msj ? msj[1].trim().slice(0, 500) : ''
     }
   };
+}
+
+/** Dirección del anuncio con ese número de referencia, aunque venga envuelta en un enlace de seguimiento. */
+function anuncioFincaRaiz_(cuerpo, codigo) {
+  var s = decodificarEntidadesFR_(cuerpo).replace(/%3A/gi, ':').replace(/%2F/gi, '/');
+  var m = new RegExp('fincaraiz\\.com\\.co/((?:[^/\\s"\'<>?&=%]+/){1,3}' + String(codigo).replace(/\D/g, '') + ')(?!\\d)', 'i').exec(s);
+  return m ? 'https://www.fincaraiz.com.co/' + m[1] : '';
 }
 
 function decodificarEntidadesFR_(s) {

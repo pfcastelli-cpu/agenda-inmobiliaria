@@ -1,5 +1,5 @@
 // Edge Function: responder-lead   (lleva JWT: NO usar --no-verify-jwt)
-// Correo «ese inmueble ya no está disponible, mira estas opciones» a quien escribió por un portal. Requiere sql/133.
+// Correo «ese inmueble ya no está disponible, mira estas opciones» a quien escribió por un portal. Requiere sql/133 y 134.
 //   { lead_id, numeros: [n, ...] (1 a 4), enviar: false|true }  →  { ok, asunto, html, destinatario, modo_pruebas }
 // Con enviar=false solo devuelve la vista previa. Quien llama: administrador o coordinador activo de la empresa del lead.
 // Se envía UNA sola vez por lead y respeta correo_modo_pruebas. Un envío de prueba no gasta ese único envío.
@@ -32,7 +32,7 @@ Deno.serve(async (req) => {
     if (numeros.length < 1 || numeros.length > 4) return json({ error: 'Elige entre 1 y 4 inmuebles.' }, 400);
 
     const { data: lead } = await admin.from('agenda_leads')
-      .select('id, empresa_id, nombre, email, estado, numero_inmueble, opciones_enviadas_en, atendido_en, atendido_por').eq('id', b.lead_id).maybeSingle();
+      .select('id, empresa_id, nombre, email, estado, numero_inmueble, opciones_enviadas_en, atendido_en, atendido_por, token_busqueda').eq('id', b.lead_id).maybeSingle();
     if (!lead) return json({ error: 'No se encontró el lead' }, 404);
     empresaId = lead.empresa_id;
     const { data: m } = await admin.from('agenda_miembros').select('rol').eq('empresa_id', empresaId).eq('usuario_id', u.user.id).eq('activo', true).maybeSingle();
@@ -57,7 +57,7 @@ Deno.serve(async (req) => {
     const wa = String((config?.contacto_empresa as Record<string, unknown> | null)?.whatsapp ?? '').replace(/\D/g, '');
     // El número pedido solo se nombra si el sistema lo identificó y de verdad no está disponible.
     const { asunto, html } = correoAlternativas({
-      config, marca: marcaCorreo(config), nombre: lead.nombre, opciones, whatsapp: wa,
+      config, marca: marcaCorreo(config), nombre: lead.nombre, opciones, whatsapp: wa, tokenBusqueda: lead.token_busqueda,
       numeroPedido: lead.estado === 'no_disponible' ? lead.numero_inmueble : null,
       modoPruebas, destinatarioReal: modoPruebas ? real : undefined,
     });

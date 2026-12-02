@@ -2,6 +2,7 @@
 // o darse de baja con un clic. El token del enlace es la credencial (RPC agenda_avisos_similares_*, sql/080).
 import { supabase, hayConfiguracionSupabase } from './cliente-supabase.js';
 import { aplicarMarcaPublica } from './marca-publica.js';
+import { resumenBusqueda } from '../../supabase/functions/_shared/busqueda.ts';
 
 const raiz = document.getElementById('pu-main');
 const state = { token: null, paso: 'cargando', datos: null, frecuencia: 'semanal', error: '', guardando: false, mensaje: '' };
@@ -21,12 +22,14 @@ function vista() {
       <p>${esc(state.mensaje || 'Dejaste de recibir avisos de inmuebles similares.')}</p>
       <p style="margin-top:16px"><button type="button" class="pu-link" id="av-reactivar">Me equivoqué, quiero volver a recibirlos</button></p></div>`;
   }
-  return `<div class="pu-card"><h2>Avisos de inmuebles similares</h2>
-    <p>Te avisamos por correo cuando llega un inmueble parecido al que visitaste (según precio, área, ubicación y tipo)${d.correo ? ` a <strong>${esc(d.correo)}</strong>` : ''}.</p>
+  const opcion = (v, titulo, nota) => `<label class="pu-eleccion"><input type="radio" name="av-frec" value="${v}" ${state.frecuencia === v ? 'checked' : ''}><span><strong>${titulo}</strong><small>${nota}</small></span></label>`;
+  return `<div class="pu-card"><h2>${d.busqueda ? 'Avisos de tu búsqueda' : 'Avisos de inmuebles similares'}</h2>
+    <p>${d.busqueda ? `Te avisamos por correo cuando llega algo así: <strong>${esc(resumenBusqueda(d.busqueda))}</strong>. Escribimos` : 'Te avisamos por correo cuando llega un inmueble parecido al que visitaste (según precio, área, ubicación y tipo)'}${d.correo ? ` a <strong>${esc(d.correo)}</strong>` : ''}.</p>
     ${state.mensaje ? `<p><strong>${esc(state.mensaje)}</strong></p>` : ''}
     <h3 class="pu-seccion">¿Cada cuánto?</h3>
-    <label class="pu-eleccion"><input type="radio" name="av-frec" value="semanal" ${state.frecuencia === 'semanal' ? 'checked' : ''}><span><strong>Una vez por semana</strong><small>Como máximo, y solo si llega algo parecido.</small></span></label>
-    <label class="pu-eleccion"><input type="radio" name="av-frec" value="mensual" ${state.frecuencia === 'mensual' ? 'checked' : ''}><span><strong>Una vez por mes</strong><small>Como máximo, y solo si llega algo parecido.</small></span></label>
+    ${d.busqueda ? opcion('inmediata', 'Apenas llegue', 'Como máximo un correo al día.') : ''}
+    ${opcion('semanal', 'Una vez por semana', 'Como máximo, y solo si llega algo parecido.')}
+    ${opcion('mensual', 'Una vez por mes', 'Como máximo, y solo si llega algo parecido.')}
     <div class="pu-error" role="alert" style="${state.error ? '' : 'display:none'}">${esc(state.error)}</div>
     <button class="pu-main" type="button" id="av-guardar" ${state.guardando ? 'disabled' : ''}>${state.guardando ? 'Guardando…' : 'Guardar'}</button>
     <p style="margin-top:18px"><button type="button" class="pu-link" id="av-baja">Dejar de recibir estos avisos</button></p>

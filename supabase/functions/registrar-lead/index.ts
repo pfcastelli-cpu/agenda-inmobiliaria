@@ -9,6 +9,7 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { marcaCorreo } from '../_shared/marca-correo.ts';
 import { crearTransporte } from '../_shared/transporte-correo.ts';
 import { correoLead, type InmuebleLead } from '../_shared/lead-correo.ts';
+import { portalDe } from '../_shared/anuncios.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -51,6 +52,13 @@ Deno.serve(async (req) => {
     p_codigo_portal: txt(b.codigo_portal, 80), p_url_portal: txt(b.url_portal, 1000), p_operacion: txt(b.operacion, 20),
   });
   if (error || !reg) return json({ ok: false, error: 'No se pudo registrar el lead.', detalle: error?.message }, 500);
+
+  // Si el lead ya estaba pero sin la dirección del anuncio, se completa (el lector no la sacaba de todos los portales).
+  const enlace = txt(b.url_portal, 1000);
+  if (reg.ya_existia && portalDe(enlace) === portal) {
+    await admin.from('agenda_leads').update({ url_portal: enlace, anuncio_estado: null, anuncio_revisado_en: null })
+      .eq('empresa_id', empresa.id).eq('id', reg.id).or('url_portal.is.null,url_portal.eq.');
+  }
 
   const resp = { ok: true, id: reg.id, estado: reg.estado, motivo: reg.motivo ?? null, ya_existia: !!reg.ya_existia, enviado: false };
   if (!reg.enviar) return json(resp);

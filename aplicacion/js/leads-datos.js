@@ -66,16 +66,46 @@ export function agruparErrores(leads) {
 
 const valorDe = (i) => Number(String(i.tipo_oferta).toLowerCase() === 'venta' ? i.valor_venta : i.valor_canon) || 0;
 
+const mediana = (numeros) => {
+  const n = [...numeros].sort((a, b) => a - b);
+  return n.length ? (n[Math.floor((n.length - 1) / 2)] + n[Math.ceil((n.length - 1) / 2)]) / 2 : 0;
+};
+
+/** Precio probable cuando el anuncio no lo trae: el del medio entre los inmuebles parecidos de esa zona (disponibles o no). */
+function precioDeZona(p, inmuebles) {
+  const base = inmuebles.filter((i) => valorDe(i) && p.operacion && sinTildes(i.tipo_oferta) === p.operacion
+    && (!p.ciudad || sinTildes(i.ciudad) === p.ciudad) && (!p.tipo || sinTildes(i.tipo_inmueble) === p.tipo));
+  let zona = p.zona ? base.filter((i) => sinTildes(i.barrio) === p.zona) : [];
+  if (!zona.length && p.localidad) zona = base.filter((i) => sinTildes(i.localidad) === p.localidad);
+  if (p.habitaciones) {
+    const iguales = zona.filter((i) => Math.abs((i.habitaciones || 0) - p.habitaciones) <= 1);
+    if (iguales.length) zona = iguales;
+  }
+  return mediana(zona.map(valorDe));
+}
+
 /** Qué se sabe del inmueble que pidió el cliente: de su ficha si se identificó; si no, de la dirección del anuncio. */
 export function pistasDelLead(lead, inmuebles) {
   const base = inmuebles.find((i) => i.id === lead.inmueble_id);
-  if (base) return { operacion: sinTildes(lead.operacion_portal || base.tipo_oferta), ciudad: sinTildes(base.ciudad), tipo: sinTildes(base.tipo_inmueble), zona: sinTildes(base.barrio), valor: valorDe(base), habitaciones: base.habitaciones || 0, excluir: base.numero_inmueble };
+  if (base) {
+    return { operacion: sinTildes(lead.operacion_portal || base.tipo_oferta), ciudad: sinTildes(base.ciudad), tipo: sinTildes(base.tipo_inmueble), zona: sinTildes(base.barrio), localidad: sinTildes(base.localidad),
+      valor: valorDe(base), estimado: false, habitaciones: base.habitaciones || 0, banos: base.banos || 0, garajes: base.parqueaderos || 0, excluir: base.numero_inmueble };
+  }
   const texto = sinTildes(`${lead.url_portal || ''} ${lead.mensaje || ''}`).replace(/[-_/+]/g, ' ');
   const buscar = (campo) => [...new Set(inmuebles.map((i) => sinTildes(i[campo])).filter((v) => v.length > 3))]
     .filter((v) => texto.includes(v.replace(/,.*$/, '').trim())).sort((a, b) => b.length - a.length)[0] || '';
-  const operacion = sinTildes(lead.operacion_portal) || (/\barriendo\b/.test(texto) ? 'arriendo' : /\bventa\b/.test(texto) ? 'venta' : '');
-  return { operacion, ciudad: buscar('ciudad'), tipo: buscar('tipo_inmueble'), zona: buscar('barrio'), valor: 0, habitaciones: 0, excluir: null };
+  // Metrocuadrado escribe en el enlace «…-2-habitaciones-3-banos-1-garaje».
+  const cuantos = (palabra) => Number((texto.match(new RegExp(`\\b(\\d{1,2}) ${palabra}`)) || [])[1]) || 0;
+  const zona = buscar('barrio');
+  const p = { operacion: sinTildes(lead.operacion_portal) || (/\barriendo\b/.test(texto) ? 'arriendo' : /\bventa\b/.test(texto) ? 'venta' : ''),
+    ciudad: buscar('ciudad'), tipo: buscar('tipo_inmueble'), zona, localidad: sinTildes(inmuebles.find((i) => zona && sinTildes(i.barrio) === zona)?.localidad) || buscar('localidad'),
+    valor: 0, estimado: false, habitaciones: cuantos('(?:habitacion|alcoba)'), banos: cuantos('bano'), garajes: cuantos('(?:garaje|parqueadero)'), excluir: null };
+  p.valor = precioDeZona(p, inmuebles);
+  p.estimado = p.valor > 0;
+  return p;
 }
+
+const cercania = (pedido, tiene, maximo) => (pedido ? Math.max(-maximo / 2, maximo - Math.abs((tiene || 0) - pedido) * maximo / 2) : 0);
 
 /** Inmuebles disponibles ordenados por parecido. La operación (arriendo/venta) y la ciudad conocidas son obligatorias. */
 export function sugerirInmuebles(lead, inmuebles, limite = 12) {
@@ -88,12 +118,21 @@ export function sugerirInmuebles(lead, inmuebles, limite = 12) {
       let puntos = 0;
       if (p.tipo && sinTildes(i.tipo_inmueble) === p.tipo) puntos += 4;
       if (p.zona && sinTildes(i.barrio) === p.zona) puntos += 3;
+      else if (p.localidad && sinTildes(i.localidad) === p.localidad) puntos += 2;
+      puntos += cercania(p.habitaciones, i.habitaciones, 3) + cercania(p.banos, i.banos, 1) + cercania(p.garajes, i.parqueaderos, 1);
+      // El precio pesa mucho: ofrecer algo al doble no sirve. Si es calculado por la zona, un poco menos.
       const v = valorDe(i);
-      if (p.valor && v) puntos += Math.max(0, 3 - Math.abs(v - p.valor) / p.valor * 10);
-      if (p.habitaciones && i.habitaciones) puntos += Math.max(0, 2 - Math.abs(i.habitaciones - p.habitaciones));
+      if (p.valor && v) puntos += Math.max(-5, (p.estimado ? 4 : 5) - Math.abs(v - p.valor) / p.valor * 10);
       return { inmueble: i, puntos };
     })
     .sort((a, b) => b.puntos - a.puntos || a.inmueble.numero_inmueble - b.inmueble.numero_inmueble)
     .slice(0, limite)
     .map((x) => x.inmueble);
+}
+
+/** Texto corto de lo que se usó para sugerir. */
+export function resumenPistas(p) {
+  const cifra = (n, una, varias) => (n ? `${n} ${n === 1 ? una : varias}` : '');
+  return [p.tipo, p.operacion, p.zona, p.ciudad.replace(/\.$/, ''), cifra(p.habitaciones, 'habitación', 'habitaciones'), cifra(p.banos, 'baño', 'baños'), cifra(p.garajes, 'garaje', 'garajes'),
+    p.valor ? `alrededor de $${Math.round(p.valor).toLocaleString('es-CO')}${p.estimado ? ' (calculado por la zona)' : ''}` : ''].filter(Boolean).join(', ');
 }

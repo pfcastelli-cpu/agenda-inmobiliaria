@@ -84,3 +84,54 @@ test('anuncios: una redirección fuera del portal no se sigue', async () => {
   assert.equal(await revisarAnuncio('fincaraiz', '194525899', '', pedir), 'sin_comprobar');
   assert.equal(pedidos.length, 1);
 });
+
+test('anuncios de Ciencuadras: título «Inmueble en…» publicado; página genérica dos veces, retirado', async () => {
+  const url = 'https://www.ciencuadras.com/inmueble/apartamento-en-arriendo-en-x-bogota-3957454';
+  const cc = (t, u = url) => veredicto('ciencuadras', '3957454', 200, u, `<title>${t}</title>`);
+  assert.equal(cc('Inmueble en Arriendo, Apartamento en X'), 'publicado');
+  assert.equal(cc('Ciencuadras'), 'retirado');
+  assert.equal(cc('Just a moment...'), 'sin_comprobar');
+  assert.equal(cc('Ciencuadras', 'https://www.ciencuadras.com/arriendo'), 'sin_comprobar');
+  const paginas = ['Ciencuadras', 'Inmueble en Arriendo'];
+  const pedir = async () => new Response(`<title>${paginas.shift()}</title>`);
+  assert.equal(await revisarAnuncio('ciencuadras', '155650-700', url, pedir), 'publicado');
+  assert.equal(await revisarAnuncio('ciencuadras', '155650-700', '', pedir), 'sin_comprobar');
+});
+
+const lector = (fetch = () => { throw new Error('sin red'); }) => {
+  const ctx = vm.createContext({
+    UrlFetchApp: { fetch },
+    Utilities: {
+      base64DecodeWebSafe: (d) => d, newBlob: (d) => ({ getDataAsString: () => d }),
+      computeDigest: () => [1, 2], DigestAlgorithm: {},
+    },
+  });
+  vm.runInContext(readFileSync(new URL('../sincronizacion/lector-leads-gmail.gs', import.meta.url), 'utf8'), ctx);
+  return ctx;
+};
+const correo = (partes) => ({ internalDate: '0', payload: { parts: Object.entries(partes).map(([mimeType, data]) => ({ mimeType, body: { data } })) } });
+const SEGUIMIENTO = 'https://u1.ct.sendgrid.net/ls/click?upn=abc-2F&x=1';
+const DESTINO = 'https://www.ciencuadras.com/inmueble/oficina-en-arriendo-en-x-bogota-3224371';
+
+test('lector Ciencuadras: toma el enlace del código y lo cambia por la dirección del anuncio', () => {
+  const pedidos = [];
+  const ctx = lector((u, o) => { pedidos.push([u, o.followRedirects]); return { getHeaders: () => ({ Location: DESTINO + '?utm=1' }) }; });
+  const html = `<a href="https://u1.ct.sendgrid.net/ls/click?upn=logo">logo</a><table><tr><td>Nombre:</td><td>Persona</td></tr><tr><td>Correo:</td><td>p@example.com</td></tr><tr><td>Tel&eacute;fono:</td><td>3001112222</td></tr><tr><td>C&oacute;digo del inmueble:</td><td><a href="${SEGUIMIENTO.replace('&', '&amp;')}"><b>155650-399</b></a></td></tr></table>`;
+  const lead = ctx.extraerLeadCiencuadras_(correo({ 'text/html': html }));
+  assert.equal(lead.enlace_seguimiento, SEGUIMIENTO);
+  ctx.prepararLead_(lead);
+  assert.equal(lead.url_portal, DESTINO);
+  assert.equal('enlace_seguimiento' in lead, false);
+  assert.deepEqual(pedidos, [[SEGUIMIENTO, false]]);
+  assert.equal(ctx.enlaceDelCodigoCC_(`Código del inmueble:  155650-399 \n<${SEGUIMIENTO}>`, '155650-399'), SEGUIMIENTO);
+  assert.equal(ctx.anuncioCiencuadras_('https://evil.example/ls/click?x'), '');
+  assert.equal(pedidos.length, 1);
+  assert.equal(lector(() => ({ getHeaders: () => ({ Location: 'https://evil.example/inmueble/a-1234567' }) })).anuncioCiencuadras_(SEGUIMIENTO), '');
+});
+
+test('lector Fincaraíz: saca la dirección del anuncio de dentro del enlace de seguimiento', () => {
+  const html = 'nombre <b>Persona</b> 3001112222 <a href="https://x.awstrack.me/L0/https:%2F%2Fwww.fincaraiz.com.co%3Futm=1/1/a">logo</a> número de referencia <b><a href="https://x.awstrack.me/L0/https:%2F%2Fwww.fincaraiz.com.co%2Fapartamento-en-arriendo-en-chico-norte-bogota%2F193395958/1/b">193395958</a></b>';
+  const { lead } = lector().extraerLeadFincaRaiz_(correo({ 'text/html': html }));
+  assert.equal(lead.codigo_portal, '193395958');
+  assert.equal(lead.url_portal, 'https://www.fincaraiz.com.co/apartamento-en-arriendo-en-chico-norte-bogota/193395958');
+});

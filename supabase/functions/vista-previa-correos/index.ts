@@ -8,7 +8,7 @@ import { bloqueCaptacion, marcaCorreo } from '../_shared/marca-correo.ts';
 import { botonCorreo, botonesCorreo, correoBase, type BotonCorreo } from '../_shared/plantilla-correo.ts';
 import { botonConfirmarAsistencia, correoVisita, enlaceVisita } from '../_shared/visita-correo.ts';
 import { correoLead } from '../_shared/lead-correo.ts';
-import { correoAlternativas } from '../_shared/lead-opciones-correo.ts';
+import { correoAlternativas, correoNuevos } from '../_shared/lead-opciones-correo.ts';
 import { correoNegociacion, type TipoCorreoNegociacion } from '../_shared/negociacion-correo.ts';
 import { construirHtml as htmlRadicacionCliente, htmlAsesor as htmlRadicacionAsesor } from '../_shared/radicacion-correo.ts';
 
@@ -165,12 +165,17 @@ Deno.serve(async (req) => {
   });
   correos.push({ grupo: 'Cliente', nombre: 'Lead de portal: agenda tu visita', cuando: 'Cuando alguien pide información por Ciencuadras, Metrocuadrado o Fincaraíz (llega por la hoja «Contactos» y la función registrar-lead). Solo sale si el inmueble se identificó con seguridad.', para: 'Cliente', asunto: lead.asunto, html: lead.html });
   const alt = correoAlternativas({
-    config, marca, nombre: 'MARÍA GÓMEZ', whatsapp: '573001112233', numeroPedido: 1234, modoPruebas: false, destinatarioReal: T,
+    config, marca, nombre: 'MARÍA GÓMEZ', whatsapp: '573001112233', numeroPedido: 1234, tokenBusqueda: '00000000-0000-0000-0000-000000000000', modoPruebas: false, destinatarioReal: T,
     opciones: [
       { numero: 1240, ciudad: 'Chía', barrio: 'Centro', tipo_inmueble: 'apartamento', tipo_oferta: 'arriendo', habitaciones: 3, banos: 2, parqueaderos: 1, valor_canon: 2350000 },
       { numero: 1302, ciudad: 'Chía', barrio: 'La Balsa', tipo_inmueble: 'apartamento', tipo_oferta: 'arriendo', habitaciones: 3, banos: 2, parqueaderos: 2, valor_canon: 2600000 },
     ],
   });
   correos.push({ grupo: 'Cliente', nombre: 'Lead de portal: ya no está disponible, con opciones', cuando: 'Cuando desde «Leads» se pulsa «Ya no está disponible» y se eligen hasta 4 inmuebles parecidos.', para: 'Cliente', asunto: alt.asunto, html: alt.html });
+  const nuevos = correoNuevos({
+    config, marca, nombre: 'MARÍA GÓMEZ', tokenAviso: '00000000-0000-0000-0000-000000000000', resumen: 'apartamento · en arriendo · Chía · hasta $2.500.000', modoPruebas: false, destinatarioReal: T,
+    opciones: [{ numero: 1240, ciudad: 'Chía', barrio: 'Centro', tipo_inmueble: 'apartamento', tipo_oferta: 'arriendo', habitaciones: 3, banos: 2, parqueaderos: 1, valor_canon: 2350000 }],
+  });
+  correos.push({ grupo: 'Cliente', nombre: 'Búsqueda guardada: llegó algo que coincide', cuando: 'Quien llenó «Cuéntanos qué buscas» y autorizó. Máximo un correo al día, solo con inmuebles que no se le han enviado.', para: 'Cliente', asunto: nuevos.asunto, html: nuevos.html });
   return json({ ok: true, empresas: lista, empresa_usada: config?.empresa_id || null, correos });
 });

@@ -28,6 +28,8 @@ function reescrituraInmuebles() {
           req.url = '/negociacion.html';
         } else if (req.url && /^\/avisos\/[0-9a-f-]+/i.test(req.url)) {
           req.url = '/avisos.html';
+        } else if (req.url && /^\/busco\/(demo|[0-9a-f-]+)/i.test(req.url)) {
+          req.url = '/busco.html';
         } else if (req.url && /^\/preferencias\/[0-9a-f-]+/i.test(req.url)) {
           req.url = '/preferencias.html';
         } else if (req.url && /^\/(arrendatario|visita)\/[0-9a-f-]+/i.test(req.url)) {
@@ -66,6 +68,7 @@ export default defineConfig({
         responder: resolve(__dirname, 'aplicacion/responder.html'),
         preferencias: resolve(__dirname, 'aplicacion/preferencias.html'),
         avisos: resolve(__dirname, 'aplicacion/avisos.html'),
+        busco: resolve(__dirname, 'aplicacion/busco.html'),
         negociacion: resolve(__dirname, 'aplicacion/negociacion.html'),
         comocomprar: resolve(__dirname, 'aplicacion/como-comprar.html'),
         asambleasEnsayo: resolve(__dirname, 'aplicacion/asambleas-ensayo.html'),

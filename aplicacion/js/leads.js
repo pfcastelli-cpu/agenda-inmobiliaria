@@ -1,6 +1,7 @@
 // Menú «Leads»: lo que ha llegado por los portales y, aparte, los anuncios que están generando errores (portales y
 // WhatsApp). Datos: agenda_leads (sql/110) y acciones de sql/133 + función «responder-lead». Solo administración y coordinación.
-import { PORTALES, ESTADOS, POR_RESOLVER, CON_OPCIONES, sinTildes, urlSegura, telefonoWa, agruparErrores, consejoAnuncio, ANUNCIO, urlAnuncio, sugerirInmuebles, pistasDelLead } from './leads-datos.js';
+import { resumenBusqueda } from '../../supabase/functions/_shared/busqueda.ts';
+import { PORTALES, ESTADOS, POR_RESOLVER, CON_OPCIONES, sinTildes, urlSegura, telefonoWa, agruparErrores, consejoAnuncio, ANUNCIO, urlAnuncio, sugerirInmuebles, pistasDelLead, resumenPistas } from './leads-datos.js';
 
 const filtros = { pestana: 'leads', dias: '30', portal: '', estado: '', atencion: 'pendientes', texto: '' };
 const PAGINA = 50;
@@ -39,16 +40,26 @@ async function erroresWhatsapp(supabase, empresaId) {
   });
 }
 
+/** Correo → resumen de lo que dejó buscando (sql/134). Vacío si aún no está aplicado. */
+async function busquedas(supabase, empresaId) {
+  try {
+    const { data, error } = await supabase.from('agenda_avisos_similares').select('email, busqueda, baja_en').eq('empresa_id', empresaId).not('busqueda', 'is', null).limit(1000);
+    if (error) return new Map();
+    return new Map((data || []).filter((a) => a.busqueda && !a.baja_en).map((a) => [String(a.email).toLowerCase(), resumenBusqueda(a.busqueda)]));
+  } catch { return new Map(); }
+}
+
 export async function renderLeads(ctx) {
   const { el, supabase, empresaId, escape, icon, refreshIcons } = ctx;
   el.innerHTML = '<p class="v-muted">Cargando leads…</p>';
   const desde = new Date(Date.now() - Number(filtros.dias) * 86400000).toISOString();
-  let leads, inmuebles, wa;
+  let leads, inmuebles, wa, buscan;
   try {
-    [leads, inmuebles, wa] = await Promise.all([
+    [leads, inmuebles, wa, buscan] = await Promise.all([
       traerTodo(() => supabase.from('agenda_leads').select('*').eq('empresa_id', empresaId).gte('recibido_en', desde).order('recibido_en', { ascending: false })),
-      traerTodo(() => supabase.from('agenda_inmuebles').select('id, numero_inmueble, tipo_oferta, tipo_inmueble, ciudad, barrio, habitaciones, valor_canon, valor_venta, disponible').eq('empresa_id', empresaId).order('numero_inmueble')),
+      traerTodo(() => supabase.from('agenda_inmuebles').select('id, numero_inmueble, tipo_oferta, tipo_inmueble, ciudad, barrio, localidad, habitaciones, banos, parqueaderos, valor_canon, valor_venta, disponible').eq('empresa_id', empresaId).order('numero_inmueble')),
       erroresWhatsapp(supabase, empresaId),
+      busquedas(supabase, empresaId),
     ]);
   } catch (e) {
     el.innerHTML = `<div class="v-empty"><h3>No se pudieron cargar los leads</h3><p>${escape(e.message || 'Revisa la conexión e inténtalo de nuevo.')}</p></div>`;
@@ -110,6 +121,7 @@ export async function renderLeads(ctx) {
       ${l.mensaje ? `<details><summary>Mensaje</summary><p>${escape(l.mensaje)}</p></details>` : ''}
       ${l.motivo && l.estado !== 'nuevo' ? `<p class="ld-motivo">${escape(l.motivo)}</p>` : ''}
       ${l.opciones_enviadas_en ? `<p class="v-muted">Se le enviaron opciones (${escape((l.opciones_inmuebles || []).join(', '))}) el ${escape(cuando(l.opciones_enviadas_en))}.</p>` : ''}
+      ${buscan.get(String(l.email || '').trim().toLowerCase()) ? `<p class="ld-motivo"><strong>Dejó su búsqueda y autorizó avisos:</strong> ${escape(buscan.get(String(l.email).trim().toLowerCase()))}</p>` : ''}
       <div class="ld-acciones">
         ${wa57 ? `<a class="v-btn" target="_blank" rel="noopener" href="https://wa.me/${wa57}">${icon('message-circle')}WhatsApp</a>` : ''}
         ${l.telefono ? `<a class="v-btn" href="tel:${escape(String(l.telefono).replace(/[^\d+]/g, ''))}">${icon('phone')}Llamar</a>` : ''}
@@ -191,7 +203,7 @@ export async function renderLeads(ctx) {
     caja.querySelectorAll('[data-solo="leads"]').forEach((x) => { x.hidden = filtros.pestana !== 'leads'; });
     if (filtros.pestana === 'leads') pintarLeads(); else pintarErrores();
     refreshIcons();
-    const vencidos = grupos.some((g) => g.portal !== 'ciencuadras' && (!g.revisado || Date.now() - Date.parse(g.revisado) > CADA_CUANTO));
+    const vencidos = grupos.some((g) => (g.portal !== 'ciencuadras' || g.url) && (!g.revisado || Date.now() - Date.parse(g.revisado) > CADA_CUANTO));
     if (filtros.pestana === 'errores' && puedeRevisar && vencidos && Date.now() - ultimaRevisionSola > 600000) { ultimaRevisionSola = Date.now(); revisar(false); }
   };
 
@@ -224,7 +236,7 @@ export async function renderLeads(ctx) {
     const sugeridos = sugerirInmuebles(l, inmuebles);
     const elegidos = new Set();
     dialogo.innerHTML = `<form method="dialog"><h2>Enviar opciones a ${escape(l.nombre || 'esta persona')}</h2>
-      <p class="v-muted">Elige de 1 a 4 inmuebles disponibles. ${pistas.operacion || pistas.ciudad ? `Sugeridos según su interés: ${escape([pistas.tipo, pistas.operacion, pistas.zona, pistas.ciudad].filter(Boolean).join(', '))}.` : 'No sabemos qué buscaba: filtra por zona, tipo o número.'}</p>
+      <p class="v-muted">Elige de 1 a 4 inmuebles disponibles. ${pistas.operacion || pistas.ciudad ? `Sugeridos según su interés: ${escape(resumenPistas(pistas))}.` : 'No sabemos qué buscaba: filtra por zona, tipo o número.'}</p>
       <label>Buscar entre los disponibles<input name="q" type="search" class="v-input" placeholder="Barrio, ciudad, tipo o número" autocomplete="off"></label>
       <div data-opciones-lista class="ld-opciones"></div>
       <p class="ld-motivo" data-error role="alert"></p>

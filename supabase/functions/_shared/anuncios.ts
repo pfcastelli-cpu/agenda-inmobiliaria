@@ -1,7 +1,8 @@
 // ¿Un anuncio sigue publicado en el portal? Reglas comprobadas el 2026-12-02 con anuncios reales:
 //   Metrocuadrado: responde 200 siempre; retirado → título «Error 404 - Detalle - <código>»; publicado → título con el código.
 //   Fincaraíz: retirado → redirige a un listado con «addeletedid=<código>» (inexistente → portada); publicado → …/<código>.
-//   Ciencuadras: no hay forma comprobada de saberlo → siempre «sin_comprobar».
+//   Ciencuadras: solo cuenta el número del final del enlace. Publicado → título «Inmueble en …»; retirado o inexistente →
+//   página genérica titulada «Ciencuadras» (se lee dos veces antes de darlo por retirado). No se arma desde nuestro código.
 // Ante cualquier duda (bloqueo, error, página distinta) es «sin_comprobar»: nunca se afirma que se retiró sin señal clara.
 // Solo se visitan los tres portales, por https, revisando cada redirección.
 
@@ -43,6 +44,12 @@ export function veredicto(portal: string, codigo: string, status: number, urlFin
     if (u.searchParams.has('addeletedid') || u.pathname === '/') return 'retirado';
     return codigo && u.pathname.replace(/\/+$/, '').endsWith('/' + codigo) ? 'publicado' : 'sin_comprobar';
   }
+  if (portal === 'ciencuadras') {
+    const titulo = (html.match(/<title[^>]*>([^<]*)/i)?.[1] || '').trim();
+    if (!/\/inmueble\/[^/]*-\d{6,12}\/?$/.test(new URL(urlFinal).pathname)) return 'sin_comprobar';
+    if (/^inmueble en /i.test(titulo)) return 'publicado';
+    return /^ciencuadras$/i.test(titulo) ? 'retirado' : 'sin_comprobar';
+  }
   return 'sin_comprobar';
 }
 
@@ -63,8 +70,14 @@ async function leer(r: Response, tope = 600_000): Promise<string> {
 }
 
 export async function revisarAnuncio(portal: string, codigo: unknown, url?: unknown, pedir: typeof fetch = fetch): Promise<EstadoAnuncio> {
+  const estado = await mirar(portal, codigo, url, pedir);
+  // La página genérica de Ciencuadras podría salir por una falla pasajera: se confirma con una segunda lectura.
+  return portal === 'ciencuadras' && estado === 'retirado' ? await mirar(portal, codigo, url, pedir) : estado;
+}
+
+async function mirar(portal: string, codigo: unknown, url: unknown, pedir: typeof fetch): Promise<EstadoAnuncio> {
   let actual = urlAnuncio(portal, codigo, url);
-  if (!actual || portal === 'ciencuadras') return 'sin_comprobar';
+  if (!actual) return 'sin_comprobar';
   try {
     const buscado = codigoEnUrl(actual) || String(codigo ?? '').trim();
     const senal = AbortSignal.timeout(12_000);
@@ -77,7 +90,7 @@ export async function revisarAnuncio(portal: string, codigo: unknown, url?: unkn
         actual = destino;
         continue;
       }
-      return veredicto(portal, buscado, r.status, actual, r.status === 200 && portal === 'metrocuadrado' ? await leer(r) : '');
+      return veredicto(portal, buscado, r.status, actual, r.status === 200 && portal !== 'fincaraiz' ? await leer(r) : '');
     }
   } catch { /* sin red, bloqueo o demora: no se sabe */ }
   return 'sin_comprobar';
