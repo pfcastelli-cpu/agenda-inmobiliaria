@@ -1,0 +1,24 @@
+-- 126 · Aviso diario «hay cosas por sincronizar con Sedi» (NO aplicado; pendiente de la orden de Felipe)
+-- Pasos (en este orden):
+--  1) Inventar un secreto largo y guardarlo en dos sitios con el MISMO valor:
+--       supabase secrets set SYNC_SEDI_SECRETO=<valor> --project-ref ykiuuxludyonkhywtmgu
+--       select vault.create_secret('<valor>', 'cron_sync_sedi_secreto');
+--  2) Desplegar la función (lleva JWT para el botón; el cron entra con el secreto):
+--       npx --no-install supabase functions deploy avisar-sync-sedi --project-ref ykiuuxludyonkhywtmgu --use-api
+--  3) Programar el aviso (todos los días 7:00 a. m. Bogotá = 12:00 UTC). La función no envía nada si no hay pendientes.
+--     Cambie EMPRESA_ID por el id de la empresa.
+-- select cron.schedule(
+--   'aviso-sync-sedi',
+--   '0 12 * * *',
+--   $job$
+--   select net.http_post(
+--     url := 'https://ykiuuxludyonkhywtmgu.supabase.co/functions/v1/avisar-sync-sedi',
+--     headers := jsonb_build_object(
+--       'Content-Type', 'application/json',
+--       'x-secreto', (select decrypted_secret from vault.decrypted_secrets where name = 'cron_sync_sedi_secreto')
+--     ),
+--     body := '{"empresa_id":"EMPRESA_ID"}'::jsonb
+--   );
+--   $job$
+-- );
+select 1;
