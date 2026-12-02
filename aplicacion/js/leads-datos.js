@@ -107,6 +107,32 @@ export function pistasDelLead(lead, inmuebles) {
 
 const cercania = (pedido, tiene, maximo) => (pedido ? Math.max(-maximo / 2, maximo - Math.abs((tiene || 0) - pedido) * maximo / 2) : 0);
 
+/** «BARRANQUILLA» → «Barranquilla», «Bogotá, D.C.» → «Bogotá». */
+export const ciudadBonita = (v) => String(v || '').replace(/,.*$/, '').trim().toLowerCase().replace(/(^|\s)(\p{L})/gu, (_m, a, b) => a + b.toUpperCase());
+
+/** Ciudad de un lead: la del inmueble que pidió; si no se identificó, la que diga el enlace del anuncio. '' si no se sabe. */
+export function ciudadDelLead(lead, inmuebles) {
+  const inm = inmuebles.find((i) => (lead.inmueble_id && i.id === lead.inmueble_id) || (lead.numero_inmueble && i.numero_inmueble === lead.numero_inmueble));
+  if (inm?.ciudad) return ciudadBonita(inm.ciudad);
+  const pista = pistasDelLead(lead, inmuebles).ciudad;
+  return pista ? ciudadBonita(inmuebles.find((i) => sinTildes(i.ciudad) === pista)?.ciudad) : '';
+}
+
+/** Primer mensaje para escribirle por WhatsApp a quien preguntó en un portal. */
+export function saludoLead(lead) {
+  const nombre = ciudadBonita(String(lead.nombre || '').trim().split(/\s+/)[0]);
+  const portal = ['ciencuadras', 'metrocuadrado', 'fincaraiz'].includes(lead.portal) ? ` en ${PORTALES[lead.portal]}` : '';
+  return `Hola${nombre ? ` ${nombre}` : ''}, te escribimos por tu interés en ${lead.numero_inmueble ? `el inmueble Nº ${lead.numero_inmueble}` : 'uno de nuestros inmuebles'}${portal}. ¿Te ayudamos a agendar una visita?`;
+}
+
+/** Enlace a WhatsApp: en computador va directo a WhatsApp Web; en el celular abre la aplicación. */
+export function enlaceWhatsapp(telefono, texto, esCelular) {
+  const n = telefonoWa(telefono);
+  if (!n) return '';
+  const t = encodeURIComponent(texto || '');
+  return esCelular ? `https://wa.me/${n}?text=${t}` : `https://web.whatsapp.com/send?phone=${n}&text=${t}`;
+}
+
 /** Inmuebles disponibles ordenados por parecido. La operación (arriendo/venta) y la ciudad conocidas son obligatorias. */
 export function sugerirInmuebles(lead, inmuebles, limite = 12) {
   const p = pistasDelLead(lead, inmuebles);

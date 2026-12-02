@@ -29,6 +29,14 @@ Actualizado: 02-dic-2026. Detalle anterior: `docs/historico/ESTADO-2026-12-02-co
 - Publicado 2-dic: casillas de la ventana de opciones y envío de prueba que no gasta el del interesado. Correo de opciones enviado en pruebas con sesión real (registrado como enviado; el lead quedó sin marcar).
 - Ojo: el 2-dic solo 6 apartamentos en arriendo en Bogotá figuraban disponibles.
 
+## Publicado 2-dic (tarde): Casos, Leads y WhatsApp
+- Casos/asambleas: no se borró nada. La base entrega máximo 1.000 filas y Casos pedía los correos de más antiguo a más nuevo (1.571 activos): desde el 3-nov no se veía nada. Arreglado con `traer-todo.js`. Aparte: 99 de 154 correos de asamblea no dicen inmueble (caen en «Por clasificar»). «Asambleas» es una pestaña de Casos.
+- Leads: filtro por ciudad, «WhatsApp Web» con saludo y «Escribir desde el sistema» (función `lead-whatsapp`, con JWT).
+- WhatsApp: la IA atiende primero y no escribe números de asesores; «Disponible»; respaldo si nadie contesta (`whatsapp-respaldo`, cron cada 5 min, SQL `137`); reparto por tema (apagado); «Cargar las 5 plantillas de Meta»; «Escribir a un número». SQL `136` aplicado. Modo sigue «pruebas».
+- Verificado: pruebas 104/104, build, funciones rechazan llamadas sin credencial. NO probado con Meta ni Claude reales.
+- Quien da el teléfono de entrada sigue siendo el bot anterior (Apps Script) hasta pasar a «Bot nuevo».
+- Falta cargar en Ajustes de WhatsApp: plantillas (botón y Guardar), números por ciudad, contabilidad y locativas, correo de asesores y responsables por tema; luego probar con el número de prueba.
+
 ## Salida a producción
 - Plan y pruebas: `docs/PLAN-SALIDA-PRODUCCION.md`. Modo de pruebas de correo ACTIVO; WhatsApp en «pruebas»; Laura y Luisa sin acceso.
 - Verificado 2-dic: aplicados SQL 084, 085, 092–096, 103, 110, 120–132; aplicado 133 (2-dic); NO aplicados 111 y 112. Verificación de correo en reservas: encendida. Cron: sin fallos en 7 días.

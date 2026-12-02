@@ -2,6 +2,7 @@
 // inmueble + contrato + tema y se muestran como casos "por verificar". El humano solo comprueba que esté bien.
 // La verificación y los datos que completa una persona (quién asiste, si se avisó al propietario, poder) se guardan en
 // agenda_casos_detectados (sql/125). Si esa tabla aún no existe, se recuerdan en el navegador (localStorage).
+import { traerTodo } from './traer-todo.js';
 import { montarLineaTiempo, eventoDeCorreo, FAMILIA } from './casos-linea-tiempo.js';
 import { balonDetectado, htmlBalon, enlazarBalon } from './casos-balon.js';
 import { rotuloInmueble } from './casos-direcciones.js';
@@ -39,7 +40,7 @@ async function guardarEstado(clave, tipo, parche) {
 }
 
 export async function cargarCorreosEmpresa(supabase, empresaId) {
-  const { data, error } = await supabase.from('agenda_inmueble_correos').select('*').eq('empresa_id', empresaId).eq('estado', 'activo').order('fecha', { ascending: true }).limit(2000);
+  const { data, error } = await traerTodo(() => supabase.from('agenda_inmueble_correos').select('*').eq('empresa_id', empresaId).eq('estado', 'activo').order('fecha', { ascending: true }).order('id'));
   ctxDet = { supabase, empresaId, enBase: false, asesores: ctxDet.asesores };
   const det = await supabase.from('agenda_casos_detectados').select('*').eq('empresa_id', empresaId).limit(2000);
   estadoDet = {};

@@ -423,3 +423,14 @@ details.wa-mas>summary:hover{background:#f4f6f7}
   .wa-fpanel .wa-pildoras{grid-template-columns:1fr 1fr}
   .wa-conect-panel{right:auto;left:0}
 }
+
+/* Disponibilidad y «Escribir a un número» */
+.wa-punto-off{background:#b8bfc3}
+.wa-disp{display:flex;gap:8px;align-items:center;font-size:14px;font-weight:700;cursor:pointer}
+.wa-lista-cab .wa-nuevo-btn{margin-left:auto}
+.wa-nuevo{display:grid;gap:12px;align-content:start;max-width:520px;width:100%;margin:0 auto;padding:20px;overflow:auto}
+.wa-nuevo h3{margin:0}
+.wa-nuevo label:not(.wa-check){display:grid;gap:4px;font-size:13px}
+.wa-nuevo input:not([type=checkbox]),.wa-nuevo select{min-height:40px;padding:0 10px;border:1px solid var(--wa-linea);border-radius:8px;font:inherit;background:#fff}
+.wa-nuevo-txt{margin:0;white-space:pre-line;background:#fff;border-radius:10px;padding:10px 12px;font-size:14px}
+#wa-nuevo-pars{display:grid;gap:8px}

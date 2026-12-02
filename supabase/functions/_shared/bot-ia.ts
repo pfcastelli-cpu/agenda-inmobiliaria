@@ -4,6 +4,7 @@
 import { INFO_EMPRESA, PROMPT_REGLAS } from './bot-prompt.ts';
 import { enlaceInmueble } from './marca-correo.ts';
 import { enviarCorreoEmpresa, esc } from './correo-empresa.ts';
+import { numerosAsesor, REGLA_PRIORITARIA, waLink } from './wa-atencion.ts';
 
 // deno-lint-ignore no-explicit-any
 type Admin = any;
@@ -16,32 +17,19 @@ export type Etiqueta = { tipo: 'INTERES' | 'CONSIGNAR' | 'CONTABILIDAD' | 'ENTRE
 export type RespuestaIA = { texto: string; etiquetas: Etiqueta[]; uso: { entrada: number; salida: number; cache_leido: number } };
 
 
-function waLink(num: unknown): string {
-  const d = String(num ?? '').replace(/\D/g, '');
-  return d ? `https://wa.me/${d.startsWith('57') || d.length > 10 ? d : '57' + d}` : '';
-}
-
 // Bloque fijo: idéntico letra por letra entre mensajes de una misma empresa (así funciona el caché de Anthropic).
-export function armarPromptFijo(cfgWA: Cfg, slug: string, dominio: string): string {
+// paraBot: el que contesta al cliente (no conoce números de asesores); el revisor de mensajes del asesor sí los conoce.
+export function armarPromptFijo(cfgWA: Cfg, slug: string, dominio: string, paraBot = false): string {
   const c = (cfgWA.contactos || {}) as Cfg;
   const urlConsignar = `${baseEnlaces(cfgWA, dominio)}/consignar?empresa=${encodeURIComponent(slug)}`;
-  const compartir = cfgWA.compartir_whatsapp_asesor !== false;
   const lineas: string[] = [];
-  if (compartir) {
-    lineas.push('Cuando el cliente pida hablar con una persona, o la pregunta requiera criterio humano, puedes darle el WhatsApp del asesor de su ciudad:');
-    // Un número por ciudad (Ajustes → Ciudades y contactos, con las ciudades de la plataforma). Si no hay, se usan los dos números antiguos.
-    const porCiudad = (Array.isArray(c.por_ciudad) ? c.por_ciudad : []).filter((x: Cfg) => x && x.ciudad && waLink(x.whatsapp));
-    if (porCiudad.length) {
-      for (const x of porCiudad) lineas.push(`- ${String(x.ciudad).slice(0, 60)}: ${waLink(x.whatsapp)}`);
-    } else {
-      const bm = waLink(c.wa_bogota_medellin), ba = waLink(c.wa_barranquilla);
-      if (bm) lineas.push(`- Bogotá y Medellín: ${bm}`);
-      if (ba) lineas.push(`- Barranquilla: ${ba}`);
-    }
-    lineas.push('Además emite [HUMANO:motivo breve] para que un asesor también pueda entrar a esta conversación.');
+  if (paraBot) {
+    lineas.push('Los asesores atienden dentro de esta misma conversación. Cuando de verdad haga falta una persona, emite [HUMANO:motivo breve]. No escribas números de asesores: el sistema decide si corresponde darlos.');
+  } else if (cfgWA.compartir_whatsapp_asesor !== false) {
+    lineas.push('WhatsApp de los asesores por ciudad:');
+    for (const x of numerosAsesor(cfgWA)) lineas.push(`- ${x.ciudad}: ${x.enlace}`);
   } else {
-    lineas.push('Los asesores atienden DENTRO de esta misma conversación de WhatsApp. NO des números de WhatsApp de asesores. Cuando el cliente pida hablar con una persona,');
-    lineas.push('o la pregunta requiera criterio humano, dile que un asesor le escribirá por este mismo chat en breve y emite [HUMANO:motivo breve].');
+    lineas.push('Los asesores atienden DENTRO de esta misma conversación de WhatsApp. NO se dan números de WhatsApp de asesores.');
   }
   // La empresa puede editar sus reglas y su información desde Ajustes; vacío = texto original que viene con la plataforma.
   const base = String(cfgWA.prompt_reglas || '').trim() || PROMPT_REGLAS;
@@ -175,7 +163,7 @@ export async function responderConIA(p: ParamsIA): Promise<{ ok: true; r: Respue
   const clave = Deno.env.get('ANTHROPIC_API_KEY');
   if (!clave) return { ok: false, error: 'Falta el secreto ANTHROPIC_API_KEY en las funciones.' };
   const dominio = String(p.cfgEmpresa.dominio_publico || 'citas.patrimonios.co').replace(/[^a-zA-Z0-9.-]/g, '');
-  const fijo = armarPromptFijo(p.cfgWA, p.slug, dominio);
+  const fijo = `${armarPromptFijo(p.cfgWA, p.slug, dominio, true)}\n\n${REGLA_PRIORITARIA}`;
   const variable = `FECHA Y HORA ACTUAL (Colombia): ${fechaBogota()}\nCLIENTE: ${p.cliente.nombre || 'sin nombre registrado'} · teléfono ${p.cliente.telefono}\n${p.extraVariable || ''}`.trim();
   const mensajes: { role: string; content: unknown }[] = normalizarHistorial(p.historial.slice(-40));
   if (!mensajes.length) return { ok: false, error: 'Sin mensajes del cliente a los que responder.' };

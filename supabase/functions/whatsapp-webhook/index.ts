@@ -14,6 +14,8 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { contextoInmuebles, ejecutarEtiquetas, responderConIA, type MensajeHist } from '../_shared/bot-ia.ts';
 import { registrarFallo } from '../_shared/fallos.ts';
+import { instruccionEquipo, mensajeContacto, quitarEnlacesDeAsesor, TONO } from '../_shared/wa-atencion.ts';
+import { ciudadDeInmueble, marcarContactoEnviado, registrarPeticion, repartirPorTema, usuariosDisponibles } from '../_shared/wa-equipo.ts';
 import { descargarMedia, enviarTexto, extensionDe, extraerEntrantes, firmaValida, secretoIgual, soloDigitos, type EntranteWA } from '../_shared/whatsapp.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
@@ -150,16 +152,6 @@ async function clasificar(empresaId: string, conv: Fila, temas: Fila[], etiqueta
   }
 }
 
-// ¿Hay alguien del equipo conectado a la plataforma ahora (latido en los últimos 90 s)? Decide si el cliente se atiende aquí o se le da el WhatsApp del asesor.
-async function instruccionPresencia(empresaId: string): Promise<string> {
-  const desde = new Date(Date.now() - 90_000).toISOString();
-  const { count } = await admin.from('agenda_wa_presencia').select('usuario_id', { count: 'exact', head: true }).eq('empresa_id', empresaId).gte('visto_en', desde);
-  if ((count || 0) > 0) {
-    return 'TONO OBLIGATORIO: español formal y cordial, tratando al cliente de «usted». Sin coloquialismos ni muletillas (nada de «ojo», «listo», «parce», «chévere», «de una», «tranquilo»). Frases completas, claras y breves; saludo y despedida corteses; a lo sumo un emoji sobrio y solo si aporta.\nEQUIPO CONECTADO AHORA: SÍ. Si el cliente pide hablar con una persona o hace falta criterio humano, NO des números de WhatsApp: dile que un asesor le escribirá por este mismo chat en unos minutos y emite [HUMANO:motivo breve].';
-  }
-  return 'TONO OBLIGATORIO: español formal y cordial, tratando al cliente de «usted». Sin coloquialismos ni muletillas (nada de «ojo», «listo», «parce», «chévere», «de una», «tranquilo»). Frases completas, claras y breves; saludo y despedida corteses; a lo sumo un emoji sobrio y solo si aporta.\nEQUIPO CONECTADO AHORA: NO (nadie está en la plataforma). Si el cliente pide hablar con una persona o hace falta criterio humano, dale el WhatsApp directo del asesor de su ciudad (de la lista de contactos) para que le escriba ya, y emite igualmente [HUMANO:motivo breve] para dejar el aviso.';
-}
-
 // Deduce perfil y número de inmueble del texto del cliente. Solo agrega (nunca quita lo que ya puso la IA o una persona).
 async function etiquetarPorPalabras(empresaId: string, conv: Fila, texto: string | undefined) {
   const t = String(texto || '').toLowerCase();
@@ -227,7 +219,8 @@ async function procesarEntrante(e: EntranteWA) {
   if (!e.texto) {
     // foto, documento sin texto, video: se avisa a una persona (puede ser un comprobante)
     await admin.from('agenda_wa_conversaciones').update({ requiere_atencion: true }).eq('id', conv.id);
-    const aviso = 'Recibí tu archivo 👍 Para revisarlo bien, lo verá una persona del equipo. Si necesitas algo más, escríbeme.';
+    await registrarPeticion(admin, conv);
+    const aviso = 'Recibimos su archivo. Para revisarlo bien, lo verá una persona del equipo. Si necesita algo más, puede escribirnos por aquí.';
     const r = await enviarTexto(e.phone_number_id, e.telefono, aviso);
     await guardarSalida(conv.id, emp.empresaId, 'ia', aviso, r);
     return;
@@ -251,23 +244,41 @@ async function procesarEntrante(e: EntranteWA) {
   // Temas de la empresa (tabla agenda_wa_temas): la IA clasifica la conversación en uno y el reparto por asesor sale de ahí.
   const { data: temasDb } = await admin.from('agenda_wa_temas').select('id, clave, nombre, descripcion').eq('empresa_id', emp.empresaId).eq('activo', true).order('orden');
   const temas: Fila[] = temasDb || [];
+  const disponibles = await usuariosDisponibles(admin, emp.empresaId);
+  const hayEquipo = disponibles.length > 0;
+  // Si le escribimos primero (plantilla), el historial que ve la IA empieza en la respuesta del cliente: se le cuenta qué le enviamos.
+  const previos: string[] = [];
+  for (const m of historial) { if (m.rol !== 'assistant') break; previos.push(m.texto); }
+  const contextoPrevio = previos.length ? `MENSAJE QUE LE ENVIAMOS PRIMERO A ESTE CLIENTE (está respondiendo a esto):\n${previos.join('\n').slice(0, 1500)}` : '';
   const ia = await responderConIA({
     admin, empresaId: emp.empresaId, cfgWA: emp.cfgWA, cfgEmpresa: emp.cfgEmpresa, slug: emp.slug, historial,
     cliente: { nombre: conv.nombre || e.nombre, telefono: e.telefono },
-    extraVariable: `${instruccionesClasificacion(temas, conv)}\n${await instruccionPresencia(emp.empresaId)}\n${await contextoInmuebles(admin, emp.empresaId, emp.cfgEmpresa, emp.cfgWA, [...(conv.inmuebles_ofrecidos || []), ...(conv.inmueble_numero ? [conv.inmueble_numero] : [])])}`.trim(),
+    extraVariable: `${instruccionesClasificacion(temas, conv)}\n${TONO}\n${instruccionEquipo(hayEquipo, !!mensajeContacto(emp.cfgWA, null))}\n${contextoPrevio}\n${await contextoInmuebles(admin, emp.empresaId, emp.cfgEmpresa, emp.cfgWA, [...(conv.inmuebles_ofrecidos || []), ...(conv.inmueble_numero ? [conv.inmueble_numero] : [])])}`.trim(),
   });
   if (!ia.ok) {
     await admin.from('agenda_wa_conversaciones').update({ requiere_atencion: true }).eq('id', conv.id);
+    await registrarPeticion(admin, conv);
     await registrarFallo(admin, { empresaId: emp.empresaId, modulo: 'whatsapp', codigo: ia.bloqueada ? 'ia_cuenta_bloqueada' : 'ia_sin_respuesta', operacion: 'responder_cliente', nivel: 'error' });
     return;
   }
   const dominio = String(emp.cfgEmpresa.dominio_publico || 'citas.patrimonios.co').replace(/[^a-zA-Z0-9.-]/g, '');
   const aviso = await ejecutarEtiquetas(admin, emp.empresaId, emp.cfgWA, ia.r.etiquetas, { nombre: conv.nombre || e.nombre, telefono: e.telefono }, `https://${dominio}/`);
+  // ¿De verdad necesita a una persona? Con equipo disponible atiende aquí; sin nadie, se agrega el contacto directo (una sola vez por petición).
+  const necesitaPersona = ia.r.etiquetas.some((t) => t.tipo === 'HUMANO' || t.tipo === 'SIN_INMUEBLE');
+  let textoSalida = quitarEnlacesDeAsesor(ia.r.texto, emp.cfgWA);
+  let contacto: string | null = null;
+  if (necesitaPersona && await registrarPeticion(admin, conv) && !hayEquipo) {
+    const interes = ia.r.etiquetas.find((t) => t.tipo === 'INTERES');
+    const ciudad = interes?.datos.split('|')[0] || await ciudadDeInmueble(admin, emp.empresaId, conv.inmueble_numero);
+    contacto = mensajeContacto(emp.cfgWA, ciudad);
+    if (contacto) textoSalida = [textoSalida, contacto].filter(Boolean).join('\n\n');
+  }
   let iaContesto = false;
-  if (ia.r.texto) {
-    const r = await enviarTexto(e.phone_number_id, e.telefono, ia.r.texto);
-    await guardarSalida(conv.id, emp.empresaId, 'ia', ia.r.texto, r);
+  if (textoSalida) {
+    const r = await enviarTexto(e.phone_number_id, e.telefono, textoSalida);
+    await guardarSalida(conv.id, emp.empresaId, 'ia', textoSalida, r);
     iaContesto = !!r.ok;
+    if (contacto && r.ok) await marcarContactoEnviado(admin, conv.id);
   }
   const visibles = ia.r.etiquetas.filter((t) => t.tipo !== 'TEMA' && t.tipo !== 'PERFIL');
   const cambios: Fila = { ultima_etiqueta: visibles.length ? { tipo: visibles[visibles.length - 1].tipo, en: new Date().toISOString() } : conv.ultima_etiqueta ?? null };
@@ -277,6 +288,7 @@ async function procesarEntrante(e: EntranteWA) {
   else if (iaContesto) cambios.sin_leer = 0;
   await clasificar(emp.empresaId, conv, temas, ia.r.etiquetas, cambios);
   await admin.from('agenda_wa_conversaciones').update(cambios).eq('id', conv.id);
+  if (necesitaPersona) await repartirPorTema(admin, emp.empresaId, emp.cfgWA, conv, cambios.tema_id ?? conv.tema_id ?? null, disponibles, `https://${dominio}/`);
 }
 
 // Lo que contestó el bot anterior (Apps Script): solo se guarda para que el historial esté completo.

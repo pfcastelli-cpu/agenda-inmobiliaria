@@ -6,6 +6,7 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { dentroDeVentana, enviarPlantilla, enviarTexto } from '../_shared/whatsapp.ts';
 import { baseEnlaces } from '../_shared/bot-ia.ts';
+import { escribirANumeroNuevo } from '../_shared/wa-nuevo.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -24,13 +25,18 @@ Deno.serve(async (req) => {
   let body: any;
   try { body = await req.json(); } catch { return json({ ok: false, error: 'Cuerpo inválido.' }, 400); }
   const convId = String(body.conversacion_id || '');
-  if (!/^[0-9a-f-]{36}$/i.test(convId)) return json({ ok: false, error: 'Falta la conversación.' }, 400);
+  if (!body.nuevo && !/^[0-9a-f-]{36}$/i.test(convId)) return json({ ok: false, error: 'Falta la conversación.' }, 400);
 
   const auth = req.headers.get('Authorization') || '';
   const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { autoRefreshToken: false, persistSession: false } });
   const { data: u } = await admin.auth.getUser(auth.replace(/^Bearer\s+/i, ''));
   const usuario = u?.user;
   if (!usuario) return json({ ok: false, error: 'Sesión no válida.' }, 401);
+  if (body.nuevo) {
+    const yoNuevo = createClient(SUPABASE_URL, ANON_KEY, { global: { headers: { Authorization: auth } }, auth: { autoRefreshToken: false, persistSession: false } });
+    const r = await escribirANumeroNuevo({ admin, yo: yoNuevo, usuario, nuevo: body.nuevo, plantilla: body.plantilla });
+    return json(r.cuerpo, r.status);
+  }
 
   const { data: conv } = await admin.from('agenda_wa_conversaciones').select('*').eq('id', convId).maybeSingle();
   if (!conv) return json({ ok: false, error: 'Conversación no encontrada.' }, 404);
@@ -102,12 +108,14 @@ Deno.serve(async (req) => {
 
   let textoGuardar = '';
   let enlaceInmueble: number | null = null;
+  let sigueIA = false; // plantillas marcadas «cuando respondan, sigue la IA»
   let envio;
   if (body.plantilla?.nombre) {
     const catalogo = Array.isArray(cfg.plantillas) ? cfg.plantillas : [];
     const def = catalogo.find((p: { nombre?: string }) => p?.nombre === body.plantilla.nombre);
     if (!def) return json({ ok: false, error: 'Esa plantilla no está registrada en los ajustes de WhatsApp.' }, 400);
     const params: string[] = Array.isArray(body.plantilla.parametros) ? body.plantilla.parametros.map((x: unknown) => String(x)) : [];
+    sigueIA = def.despues === 'ia';
     envio = await enviarPlantilla(cfg.phone_number_id, conv.telefono, def.nombre, def.idioma || 'es', params);
     textoGuardar = String(def.texto || `Plantilla ${def.nombre}`).replace(/\{\{(\d+)\}\}/g, (_m: string, n: string) => params[Number(n) - 1] ?? '');
   } else {
@@ -147,9 +155,10 @@ Deno.serve(async (req) => {
   });
   const cambios: Record<string, unknown> = { ultimo_texto: textoGuardar.slice(0, 200), ultimo_en: new Date().toISOString(), sin_leer: 0, requiere_atencion: false };
   // Los enlaces rápidos (consignar, agendar visita) son un recurso: no sacan a la IA de la conversación.
-  if (envio.ok && body.pausar_ia !== false && !body.enlace?.tipo && conv.ia_activa) {
+  if (envio.ok && body.pausar_ia !== false && !sigueIA && !body.enlace?.tipo && conv.ia_activa) {
     Object.assign(cambios, { ia_activa: false, estado: 'humano', motivo_pausa: `Atiende ${autorNombre}`, pausada_en: new Date().toISOString(), asesor_id: asesor?.id ?? conv.asesor_id });
   }
+  if (envio.ok && sigueIA) Object.assign(cambios, { ia_activa: true, estado: 'ia', motivo_pausa: null, pausada_en: null });
   // Quien le contesta primero a una conversación sin asignar se queda con ella.
   if (envio.ok && !conv.asesor_id && asesor?.id && !cambios.asesor_id) Object.assign(cambios, { asesor_id: asesor.id, asignada_en: new Date().toISOString(), asignada_por: usuario.id });
   // Si la IA no había identificado el inmueble y el asesor lo resolvió con un enlace, queda constancia en la conversación y se quita la alerta.

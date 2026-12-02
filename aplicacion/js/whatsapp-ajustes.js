@@ -2,12 +2,14 @@
 // Un solo botón «Guardar cambios»: guarda la configuración (agenda_wa_guardar_config, sql/094), los temas (agenda_wa_guardar_temas, sql/096) y las
 // respuestas rápidas (agenda_wa_guardar_respuestas, sql/097). Todo exige el permiso «whatsapp.configurar».
 // Los secretos (token de WhatsApp, clave de Anthropic) NO se escriben aquí: van en las funciones de Supabase.
+import { conPlantillasMeta } from './whatsapp-plantillas.js';
 const MODOS = [
   ['anterior', 'Bot anterior', 'Responde el bot de siempre (Apps Script). La plataforma no hace nada. Es como está hoy.'],
   ['observador', 'Observador', 'Sigue respondiendo el bot anterior. La plataforma guarda una copia para que veas las conversaciones aquí.'],
   ['pruebas', 'Pruebas', 'La plataforma responde SOLO a tus números de prueba. Los demás clientes siguen con el bot anterior.'],
   ['nuevo', 'Bot nuevo', 'La plataforma responde a todos los clientes. El Apps Script solo reenvía lo que llega y no contesta.'],
 ];
+const OPC_DESPUES = [['persona', 'Cuando respondan: lo atiende quien la envió'], ['ia', 'Cuando respondan: sigue la IA']];
 const PESTANAS = [['conexion', 'Interruptor y conexión'], ['reglas', 'Reglas del bot'], ['alertas', 'Alertas'], ['ciudades', 'Ciudades y contactos'], ['temas', 'Temas y equipo'], ['respuestas', 'Respuestas y plantillas']];
 // Lo que el bot hace por su cuenta (etiquetas invisibles que emite la IA) y a quién le avisa.
 const ACCIONES = [
@@ -89,7 +91,7 @@ export async function renderWhatsappAjustes({ el, supabase, empresaId, escape: e
         <label class="v-field">Modelo de IA<input name="modelo" value="${esc(cfg.modelo || 'claude-haiku-5-5')}"></label>
         <label class="v-field">Reactivar la IA sola tras (horas sin que un asesor escriba)<input type="number" min="1" max="720" name="reactivar" value="${esc(cfg.reactivar_ia_horas ?? '')}" placeholder="Vacío = nunca"></label>
       </div>
-      <label class="wa-check"><input type="checkbox" name="compartir" ${cfg.compartir_whatsapp_asesor !== false ? 'checked' : ''}> Cuando el cliente pida una persona, el bot también le da el WhatsApp del asesor de su ciudad</label>
+      <label class="wa-check"><input type="checkbox" name="compartir" ${cfg.compartir_whatsapp_asesor !== false ? 'checked' : ''}> Si hace falta una persona y no hay nadie disponible (o nadie contesta), el bot puede dar el WhatsApp del asesor de la ciudad</label>
       <label class="wa-check"><input type="checkbox" name="revisar" ${cfg.revisar_mensajes_asesor !== false ? 'checked' : ''}> Antes de enviar, la IA revisa el mensaje del asesor: corrige errores, sugiere mejor redacción y avisa si algo va contra las normas o la ley</label>
       <label class="v-field">Indicaciones adicionales para la IA (se suman a las reglas)<textarea name="reglas" rows="4" maxlength="8000">${esc(cfg.reglas_adicionales || '')}</textarea></label></div>
     <div class="wa-sec"><h3>Qué hace el bot por su cuenta</h3>
@@ -98,6 +100,8 @@ export async function renderWhatsappAjustes({ el, supabase, empresaId, escape: e
   </section>
 
   <section class="wa-aj-panel" data-panel="alertas" hidden>
+    ${'respaldo_minutos' in cfg ? `<div class="wa-sec"><h3>Si nadie le contesta al cliente</h3>
+      <label class="v-field">Darle el WhatsApp directo tras (minutos sin que un asesor escriba)<input type="number" min="3" max="240" name="respaldo" value="${esc(cfg.respaldo_minutos ?? '')}" placeholder="Vacío = no enviar"><small>Aplica cuando el cliente pidió una persona. Se revisa cada 5 minutos, de 7 a. m. a 10 p. m.</small></label></div>` : ''}
     <div class="wa-sec"><h3>Cuando hace falta una persona</h3>
       <p class="wa-nota">Cuando una conversación necesita a un humano (el cliente pide un asesor, un mensaje no se entregó, la IA no supo qué inmueble o no pudo responder), la bandeja suena, muestra un aviso rojo y la sube al inicio de la lista. Aquí defines cómo se ordenan esas alertas.</p>
       <label class="wa-check"><input type="checkbox" name="al_sonido" ${AL.sonido !== false ? 'checked' : ''}> Hacer sonar una alerta cuando llega una nueva (cada persona puede silenciarla con la campana de la lista)</label>
@@ -110,7 +114,7 @@ export async function renderWhatsappAjustes({ el, supabase, empresaId, escape: e
 
   <section class="wa-aj-panel" data-panel="ciudades" hidden>
     <div class="wa-sec"><h3>WhatsApp del asesor por ciudad</h3>
-      <p class="wa-nota">Son las ciudades de la plataforma. Cuando un cliente pide una persona, el bot le da el número de su ciudad. Déjalo vacío si en esa ciudad atienden solo desde aquí.</p>
+      <p class="wa-nota">Son las ciudades de la plataforma. El bot atiende primero; el número solo se le da al cliente cuando necesita a una persona y no hay nadie disponible, o nadie le contesta a tiempo. Déjalo vacío si en esa ciudad atienden solo desde aquí.</p>
       ${ciudades.length ? `<div class="wa-grid2">${ciudades.map((ci) => `<label class="v-field">${esc(ci.nombre)}<input data-ciudad="${esc(ci.id)}" data-nombre="${esc(ci.nombre)}" value="${esc(porCiudad[ci.id] || '')}" placeholder="57300…" inputmode="tel"></label>`).join('')}</div>` : '<p class="v-muted">No hay ciudades creadas en la plataforma (Administración → Ciudades).</p>'}
       <details class="wa-aviso-det"><summary>Números antiguos (se usan solo si no hay números por ciudad)</summary>
         <div class="wa-grid2"><label class="v-field">Bogotá y Medellín<input name="c_wa_bogota_medellin" value="${esc(ct.wa_bogota_medellin || '')}" placeholder="57300…"></label>
@@ -122,6 +126,7 @@ export async function renderWhatsappAjustes({ el, supabase, empresaId, escape: e
   <section class="wa-aj-panel" data-panel="temas" hidden>
     <div class="wa-sec"><h3>Temas y responsables</h3>
       <p class="wa-nota">La IA clasifica cada conversación en uno de estos temas (por ejemplo «Contabilidad», «Reparaciones locativas», «Asesor Bogotá»). Cada tema tiene responsables: ellos ven la cola de «sin asignar» de ese tema y uno la toma. Un tema sin responsables lo ve todo el que pueda ver WhatsApp. La «descripción» le explica a la IA cuándo usar el tema.</p>
+      ${'reparto_automatico' in cfg ? `<label class="wa-check"><input type="checkbox" name="reparto" ${cfg.reparto_automatico ? 'checked' : ''}> Asignar sola la conversación a un responsable del tema que esté disponible (el que tenga menos chats abiertos) y avisarle por correo</label>` : ''}
       ${temasDisponibles ? '<div id="wa-temas"></div><div class="wa-acciones"><button type="button" class="v-btn" id="wa-tema-mas">Añadir tema</button></div>' : '<p class="wa-nota">Esta parte se activa cuando se aplique el SQL 096.</p>'}</div>
   </section>
 
@@ -131,7 +136,7 @@ export async function renderWhatsappAjustes({ el, supabase, empresaId, escape: e
       ${respuestasDisponibles ? '<div id="wa-resp"></div><div class="wa-acciones"><button type="button" class="v-btn" id="wa-resp-mas">Añadir respuesta</button><button type="button" class="v-btn" id="wa-resp-ejemplos">Cargar ejemplos</button></div>' : '<p class="wa-nota">Esta parte se activa cuando se aplique el SQL 097.</p>'}</div>
     <div class="wa-sec"><h3>Plantillas aprobadas por Meta</h3>
       <p class="wa-nota">Fuera de las 24 horas desde el último mensaje del cliente, WhatsApp solo deja enviar plantillas ya aprobadas. Regístralas con el mismo nombre que tienen en Meta y usa {{1}}, {{2}}… para los datos variables. Guía: docs/PLANTILLAS-META-WHATSAPP.md.</p>
-      <div id="wa-plantillas"></div><div class="wa-acciones"><button type="button" class="v-btn" id="wa-plant-mas">Añadir plantilla</button></div></div>
+      <div id="wa-plantillas"></div><div class="wa-acciones"><button type="button" class="v-btn" id="wa-plant-mas">Añadir plantilla</button><button type="button" class="v-btn" id="wa-plant-meta">Cargar las 5 plantillas de Meta</button></div></div>
   </section>
 
   <div class="wa-aj-barra"><span id="wa-aj-msg" role="status" aria-live="polite"></span><button class="v-btn v-primary" type="submit">Guardar cambios</button></div>
@@ -223,14 +228,16 @@ export async function renderWhatsappAjustes({ el, supabase, empresaId, escape: e
   function pintarPlantillas() {
     caja.innerHTML = plantillas.map((p, i) => `<div class="wa-plant" data-i="${i}">
       <input data-k="nombre" placeholder="nombre_en_meta" value="${esc(p.nombre || '')}" aria-label="Nombre de la plantilla">
-      <input data-k="idioma" placeholder="es" value="${esc(p.idioma || 'es')}" aria-label="Idioma">
+      <input data-k="idioma" placeholder="es_CO" value="${esc(p.idioma || 'es_CO')}" aria-label="Idioma">
+      <select data-k="despues" aria-label="Qué pasa cuando respondan">${OPC_DESPUES.map(([v, t]) => `<option value="${v}" ${(p.despues || 'persona') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
       <textarea data-k="texto" rows="2" placeholder="Hola {{1}}, …" aria-label="Texto de la plantilla">${esc(p.texto || '')}</textarea>
       <button type="button" class="v-btn v-quiet" data-quitar="${i}">Quitar</button></div>`).join('') || '<p class="v-muted">Sin plantillas registradas.</p>';
     caja.querySelectorAll('[data-k]').forEach((inp) => inp.addEventListener('input', () => { plantillas[Number(inp.closest('.wa-plant').dataset.i)][inp.dataset.k] = inp.value; }));
     caja.querySelectorAll('[data-quitar]').forEach((b) => b.addEventListener('click', () => { plantillas.splice(Number(b.dataset.quitar), 1); pintarPlantillas(); }));
   }
   pintarPlantillas();
-  el.querySelector('#wa-plant-mas').addEventListener('click', () => { plantillas.push({ nombre: '', idioma: 'es', texto: '' }); pintarPlantillas(); });
+  el.querySelector('#wa-plant-mas').addEventListener('click', () => { plantillas.push({ nombre: '', idioma: 'es_CO', despues: 'persona', texto: '' }); pintarPlantillas(); });
+  el.querySelector('#wa-plant-meta').addEventListener('click', () => { plantillas = conPlantillasMeta(plantillas); pintarPlantillas(); toast?.('Plantillas cargadas. Pulsa «Guardar cambios».'); });
 
   // ---- Guardar todo ----
   el.querySelector('#wa-aj').addEventListener('submit', async (ev) => {
@@ -252,13 +259,17 @@ export async function renderWhatsappAjustes({ el, supabase, empresaId, escape: e
       enlaces_base: f.enlaces_base.value.trim().replace(/\/+$/, ''), prompt_reglas: reglasTxt, prompt_info: infoTxt, revisar_mensajes_asesor: f.revisar.checked,
       modelo: f.modelo.value.trim(), compartir_whatsapp_asesor: f.compartir.checked, reglas_adicionales: f.reglas.value,
       reactivar_ia_horas: f.reactivar.value ? Number(f.reactivar.value) : null, contactos,
-      plantillas: plantillas.filter((p) => p.nombre && p.nombre.trim()).map((p) => ({ nombre: p.nombre.trim(), idioma: (p.idioma || 'es').trim(), texto: p.texto || '' })),
+      plantillas: plantillas.filter((p) => p.nombre && p.nombre.trim()).map((p) => ({ nombre: p.nombre.trim(), idioma: (p.idioma || 'es_CO').trim(), despues: p.despues === 'ia' ? 'ia' : 'persona', texto: p.texto || '' })),
     };
     const msg = el.querySelector('#wa-aj-msg');
     const fallo = (e, d) => { msg.textContent = e?.message || d; msg.className = 'wa-error'; };
     msg.className = ''; msg.textContent = 'Guardando…';
     const r1 = await supabase.rpc('agenda_wa_guardar_config', { p_empresa_id: empresaId, p_datos: datos });
     if (r1.error) return fallo(r1.error, 'No se pudo guardar.');
+    if ('respaldo_minutos' in cfg) {
+      const r4 = await supabase.rpc('agenda_wa_guardar_atencion', { p_empresa_id: empresaId, p_respaldo_minutos: f.respaldo.value ? Number(f.respaldo.value) : null, p_reparto: !!f.reparto?.checked });
+      if (r4.error) return fallo(r4.error, 'No se pudieron guardar el respaldo y el reparto.');
+    }
     if (temasDisponibles) {
       const limpio = temas.filter((t) => (t.nombre || '').trim()).map((t) => ({
         nombre: t.nombre.trim(), descripcion: t.descripcion || '', asesor_ids: t.asesor_ids || [],

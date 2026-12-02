@@ -1,6 +1,7 @@
 // Correos por INMUEBLE y CONTRATO: historial de cada arriendo (lo que llegó y salió por solicitudes@, info@ y contabilidad@).
 // Los escribe el lector automático (sincronizacion/archivo-correos-inmuebles.gs, tablas de sql/124). Aquí solo se leen, se corrige a qué
 // inmueble/contrato pertenecen y se marca lo ya anotado en Sedi. Se guarda resumen + enlaces (Gmail y Drive), nunca el texto completo.
+import { traerTodo } from './traer-todo.js';
 import { montarLineaTiempo, eventoDeCorreo } from './casos-linea-tiempo.js';
 import { rotuloInmueble } from './casos-direcciones.js';
 
@@ -15,7 +16,7 @@ export function reiniciarCorreos() { st.cod = ''; st.contrato = ''; st.tema = ''
 
 async function cargar(supabase, empresaId) {
   const [c, r] = await Promise.all([
-    supabase.from('agenda_inmueble_correos').select('*').eq('empresa_id', empresaId).eq('estado', 'activo').order('fecha', { ascending: false }).limit(1500),
+    traerTodo(() => supabase.from('agenda_inmueble_correos').select('*').eq('empresa_id', empresaId).eq('estado', 'activo').order('fecha', { ascending: false }).order('id')),
     supabase.from('agenda_inmueble_contratos_resumen').select('*').eq('empresa_id', empresaId),
   ]);
   const correos = c.data || [];

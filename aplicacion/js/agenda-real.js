@@ -44,6 +44,9 @@ import {
   FolderOpen,
   History,
   House,
+  Inbox,
+  MapPin,
+  Phone,
   LifeBuoy,
   ListChecks,
   Mail,
@@ -81,6 +84,9 @@ const icons = {
   FolderOpen,
   History,
   House,
+  Inbox,
+  MapPin,
+  Phone,
   LifeBuoy,
   ListChecks,
   Mail,
@@ -203,8 +209,8 @@ export function iniciarAgendaReal(acceso) {
     // Solicitudes de propietarios y salud de los inmuebles: administrador y coordinador.
     // Propietarios, Estudios y Salud ya no van en el menú: son pestañas dentro de Pendientes.
     if (['propietarios', 'salud', 'estudios', 'negociaciones'].includes(b.dataset.view)) b.hidden = true;
-    // Asambleas (citaciones de copropiedades, datos sensibles): solo administración y coordinación.
-    if (b.dataset.view === 'asambleas') b.hidden = contexto.rol !== 'administrador' && contexto.rol !== 'coordinador';
+    // Asambleas ya no es un botón aparte: es una pestaña dentro de Casos (tenerlo dos veces confundía).
+    if (b.dataset.view === 'asambleas') b.hidden = true;
     // Casos (terminaciones, mantenimientos, PQRs, asambleas): administración y coordinación.
     if (b.dataset.view === 'casos') b.hidden = contexto.rol !== 'administrador' && contexto.rol !== 'coordinador';
     // Leads de portales: administración y coordinación (la base aplica la misma regla).

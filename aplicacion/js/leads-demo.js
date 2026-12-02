@@ -20,6 +20,7 @@ const leads = [
   lead(5, 'fincaraiz', 'revisar', 30, { numero_inmueble: 102, inmueble_id: 'i102', operacion_portal: 'venta', motivo: 'El anuncio es de venta pero el inmueble 102 está en arriendo.' }),
 ];
 const tablas = {
+  agenda_whatsapp_config: [{ modo: 'pruebas', plantillas: [{ nombre: 'saludo_ejemplo', titulo: 'Saludo de ejemplo', idioma: 'es_CO', texto: 'Hola {{1}}, recibimos tu consulta sobre el inmueble {{2}}.' }] }],
   agenda_leads: leads, agenda_inmuebles: inmuebles,
   agenda_wa_conversaciones: [{ id: 'c1', nombre: 'Cliente de ejemplo', telefono: '573000000000', ultimo_texto: 'Vi este apartamento y quiero saber si sigue disponible', ultimo_en: hace(3), alerta: 'inmueble_no_identificado' }],
   agenda_wa_mensajes: [{ conversacion_id: 'c1', direccion: 'entrada', texto: 'Mira https://example.com/anuncio-viejo', creado_en: hace(3) }],
@@ -31,6 +32,7 @@ function consulta(nombre) {
     eq: (c, v) => { if (c !== 'empresa_id') filas = filas.filter((f) => f[c] === v); return q; },
     in: (c, vs) => { filas = filas.filter((f) => vs.includes(f[c])); return q; },
     range: (a, b) => Promise.resolve({ data: filas.slice(a, b + 1), error: null }),
+    maybeSingle: () => Promise.resolve({ data: filas[0] || null, error: null }),
     then: (ok) => ok({ data: filas, error: null }),
   };
   return q;
@@ -53,6 +55,7 @@ const supabase = {
       const anuncios = [...vistos.values()].map((x, i) => ({ portal: x.portal, codigo: x.codigo_portal, lead_id: x.id, estado: ['retirado', 'publicado', 'sin_comprobar'][i % 3], revisado_en: hace(0) }));
       return { data: { ok: true, anuncios, enlaces: body.enlaces.map((url) => ({ url, estado: 'sin_comprobar' })), pendientes: 0 }, error: null };
     }
+    if (f === 'lead-whatsapp') return { data: { ok: true }, error: null };
     const l = leads.find((x) => x.id === body.lead_id);
     const opciones = body.numeros.map((n) => inmuebles.find((x) => x.numero_inmueble === n)).map((i) => ({ ...i, numero: i.numero_inmueble }));
     const c = correoAlternativas({ config, marca: marcaCorreo(config), nombre: l.nombre, opciones, numeroPedido: l.estado === 'no_disponible' ? l.numero_inmueble : null });

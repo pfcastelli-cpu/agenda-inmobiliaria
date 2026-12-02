@@ -6,6 +6,8 @@ import '../estilos/whatsapp.css';
 import { puede as puedePermisos } from './permisos.js';
 import { renderWhatsappAjustes } from './whatsapp-ajustes.js';
 import { sonarAlerta } from './whatsapp-presencia.js';
+import { activarConectados } from './whatsapp-disponibles.js';
+import { abrirNuevoMensaje } from './whatsapp-nuevo.js';
 
 const ORIGEN = { cliente: 'Cliente', ia: '🤖 Asistente IA', asesor: 'Asesor', sistema: 'Sistema', bot_anterior: 'Bot anterior' };
 const COLORES = ['#00a884', '#6b3fa0', '#d9534f', '#2f7bd9', '#c77d00', '#009688', '#8e5a3c', '#5c6bc0'];
@@ -87,7 +89,7 @@ export async function renderWhatsapp({ el, supabase, empresaId, escape, toast, p
   }
   function cuerpoChats() {
     el.querySelector('#wa-cuerpo').innerHTML = `<div class="wa-grid">
-  <aside class="wa-lista"><div class="wa-lista-cab"><span>Chats</span><button type="button" class="wa-icono" id="wa-sonido" aria-pressed="${sonidoActivo()}" title="Activar o silenciar el sonido de las alertas">${sonidoActivo() ? '🔔' : '🔕'}</button></div>
+  <aside class="wa-lista"><div class="wa-lista-cab"><span>Chats</span>${poder ? '<button type="button" class="wa-icono wa-nuevo-btn" id="wa-nuevo-btn" title="Escribir a un número con una plantilla" aria-label="Escribir a un número">✎</button>' : ''}<button type="button" class="wa-icono" id="wa-sonido" aria-pressed="${sonidoActivo()}" title="Activar o silenciar el sonido de las alertas">${sonidoActivo() ? '🔔' : '🔕'}</button></div>
     <button type="button" class="wa-banner" id="wa-banner" hidden></button>
     <div class="wa-filtros"><div class="wa-busqueda"><input id="wa-buscar" type="search" placeholder="Buscar un chat" value="${esc(st.buscar)}" aria-label="Buscar conversación">
       <button type="button" class="wa-filtro-btn" id="wa-filtro-btn" aria-expanded="false" aria-controls="wa-fpanel"><span aria-hidden="true">⚙</span> <span id="wa-filtro-txt">${esc(textoFiltro())}</span></button></div>
@@ -100,19 +102,16 @@ export async function renderWhatsapp({ el, supabase, empresaId, escape, toast, p
       <div class="wa-fpie"><button type="button" class="wa-fpie-lim" id="wa-flimpiar">Quitar filtros</button><button type="button" class="wa-fpie-ok" id="wa-fcerrar">Listo</button></div></div></div>
     <ul id="wa-items" class="wa-items"></ul></aside>
   <div class="wa-hilo" id="wa-hilo"><p class="v-muted">Elige una conversación para verla aquí.</p></div></div>`;
-    const cBtn = el.querySelector('#wa-conect-btn'); const cPan = el.querySelector('#wa-conect-panel');
-    const cargarConectados = async () => {
-      const { data } = await supabase.rpc('agenda_wa_conectados', { p_empresa_id: empresaId });
-      const lista = Array.isArray(data) ? data : [];
-      const n = el.querySelector('#wa-conect-n'); if (n) n.textContent = `Conectados (${lista.length})`;
-      if (cPan) cPan.innerHTML = lista.length
-        ? `<b>Conectados ahora</b><ul>${lista.map((u) => `<li><span class="wa-punto"></span>${esc(u.nombre)}</li>`).join('')}</ul><small>Si nadie está conectado, la IA envía al cliente al WhatsApp del asesor de su ciudad.</small>`
-        : '<b>Nadie conectado</b><small>La IA enviará a los clientes al WhatsApp del asesor de su ciudad.</small>';
-    };
-    cBtn?.addEventListener('click', async () => { const abrir = cPan.hidden; cPan.hidden = !abrir; cBtn.setAttribute('aria-expanded', String(abrir)); if (abrir) await cargarConectados(); });
-    cargarConectados();
+    const cargarConectados = activarConectados({ supabase, empresaId, raiz: el, escape: esc, toast });
     if (st.timerConect) clearInterval(st.timerConect);
     st.timerConect = setInterval(() => { if (!el.isConnected) return clearInterval(st.timerConect); cargarConectados(); }, 30000);
+    el.querySelector('#wa-nuevo-btn')?.addEventListener('click', () => {
+      st.sel = null; st.firma = '';
+      const caja = el.querySelector('#wa-hilo');
+      const cerrar = () => { caja.innerHTML = '<p class="v-muted">Elige una conversación para verla aquí.</p>'; };
+      abrirNuevoMensaje({ caja, supabase, empresaId, cfg: st.cfg, escape: esc, toast, alCerrar: cerrar,
+        alEnviar: async (id) => { st.sel = id || null; st.firma = ''; st.yaDesplazado = false; await cargarLista(); if (id) await cargarHilo(true); else cerrar(); } });
+    });
     el.querySelector('#wa-sonido')?.addEventListener('click', (ev) => {
       const on = !sonidoActivo();
       try { localStorage.setItem('wa_sonido', on ? 'si' : 'no'); } catch { /* sin almacenamiento */ }

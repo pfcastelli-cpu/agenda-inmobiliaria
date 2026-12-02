@@ -30,3 +30,8 @@
 @media (max-width: 600px) { #visita-app .ld-buscar { grid-column: auto; } }
 #visita-app .ld-chip[data-anuncio="retirado"] { border-color: light-dark(#2e7d4f, #8fd4a8); color: light-dark(#1f6038, #a6e3bc); }
 #visita-app .ld-chip[data-anuncio="publicado"] { border-color: light-dark(#b3261e, #f2a29d); color: light-dark(#8c1d17, #f6bab6); }
+
+/* Ciudad: marca en cada lead y rótulo del filtro */
+#visita-app .ld-ciudad, #visita-app .ld-barra label span { display: inline-flex; align-items: center; gap: 5px; }
+#visita-app .ld-ciudad { font-size: 13px; font-weight: 600; color: var(--v-text); }
+#visita-app .ld-ciudad svg, #visita-app .ld-barra label span svg { width: 15px; height: 15px; }

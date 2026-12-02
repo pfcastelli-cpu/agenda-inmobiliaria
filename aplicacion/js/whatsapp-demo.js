@@ -4,7 +4,7 @@ import { renderWhatsapp } from './whatsapp-bandeja.js';
 
 const min = (m) => new Date(Date.now() - m * 60000).toISOString();
 const EMP = 'demo-empresa';
-const cfg = { respuestas_rapidas: [{ titulo: 'Tenemos opciones en esa zona', texto: 'Hola {{nombre}}, soy {{asesor}}. Sí tenemos opciones en esa zona.' }], contactos: { por_ciudad: [{ ciudad_id: 'ci1', ciudad: 'Barranquilla', whatsapp: '573001230000' }] }, empresa_id: EMP, modo: 'pruebas', numeros_prueba: ['573001112233'], numeros_bloqueados: [], phone_number_id: '123456789012345', modelo: 'claude-haiku-5-5', compartir_whatsapp_asesor: true, reglas_adicionales: '', reactivar_ia_horas: 6, contactos: { wa_bogota_medellin: '573001234567', correo_asesores: 'asesores@ejemplo.co' },
+const cfg = { modo: 'pruebas', numeros_prueba: ['573000000000'], respaldo_minutos: 10, reparto_automatico: false, respuestas_rapidas: [{ titulo: 'Tenemos opciones en esa zona', texto: 'Hola {{nombre}}, soy {{asesor}}. Sí tenemos opciones en esa zona.' }], contactos: { por_ciudad: [{ ciudad_id: 'ci1', ciudad: 'Barranquilla', whatsapp: '573001230000' }] }, empresa_id: EMP, modo: 'pruebas', numeros_prueba: ['573001112233'], numeros_bloqueados: [], phone_number_id: '123456789012345', modelo: 'claude-haiku-5-5', compartir_whatsapp_asesor: true, reglas_adicionales: '', reactivar_ia_horas: 6, contactos: { wa_bogota_medellin: '573001234567', correo_asesores: 'asesores@ejemplo.co' },
   plantillas: [{ nombre: 'retomar_conversacion', idioma: 'es', texto: 'Hola {{1}}, soy {{2}} de Patrimonios. Quedé pendiente de tu consulta sobre {{3}}. ¿Sigues interesado?' }] };
 const convs = [
   { id: 'c1', empresa_id: EMP, telefono: '573001112233', nombre: 'Carolina Rojas', ia_activa: true, estado: 'ia', es_prueba: true, requiere_atencion: false, sin_leer: 2, ultimo_texto: '¿Y se puede visitar el sábado?', ultimo_en: min(3), ultimo_cliente_en: min(3) },
@@ -49,6 +49,7 @@ Object.assign(convs[0], { tema_id: 't1', asesor_id: null, perfiles: ['interesado
 Object.assign(convs[1], { tema_id: 't1', asesor_id: 'a-luis', perfiles: ['consignacion', 'propietario'], inmueble_numero: null });
 Object.assign(convs[2], { tema_id: 't2', asesor_id: 'a-ana', perfiles: ['propietario', 'arrendatario'], inmueble_numero: 312 });
 Object.assign(convs[3], { tema_id: 't1', asesor_id: null, perfiles: [], inmueble_numero: null, alerta: 'inmueble_no_identificado', requiere_atencion: true });
+const conectadosDemo = [{ usuario_id: 'u1', nombre: 'Tú (demo)', disponible: true, puede_responder: true, soy_yo: true }, { usuario_id: 'u2', nombre: 'Ana Torres', disponible: false, puede_responder: true, soy_yo: false }];
 const tablas = { agenda_whatsapp_config: [cfg], agenda_wa_conversaciones: convs, agenda_wa_mensajes: mensajes, agenda_wa_temas: temas, agenda_wa_tema_asesores: [], agenda_ciudades: [{ id: 'ci1', nombre: 'Barranquilla' }, { id: 'ci2', nombre: 'Bogotá' }, { id: 'ci3', nombre: 'Medellín' }] };
 function consulta(tabla) {
   const q = { filtros: [], orden: null, lim: 999 };
@@ -82,6 +83,8 @@ const supabase = {
       c.estado = p.p_resuelta ? 'cerrada' : (c.ia_activa ? 'ia' : 'humano'); c.nota_cierre = p.p_resuelta ? p.p_nota : null; c.sin_leer = 0;
       mensajes.push(m(c.id, 0, 'salida', 'sistema', p.p_resuelta ? 'Conversación marcada como resuelta.' : 'Conversación reabierta.', { tipo: 'evento', id: 'r' + Date.now() }));
     }
+    if (nombre === 'agenda_wa_conectados') return { data: conectadosDemo, error: null };
+    if (nombre === 'agenda_wa_set_disponible') conectadosDemo[0].disponible = p.p_disponible;
     if (nombre === 'agenda_wa_mi_asesor') return { data: 'a-yo', error: null };
     if (nombre === 'agenda_wa_destinos_transferencia') return { data: asesoresDemo, error: null };
     if (nombre === 'agenda_wa_tomar') {
