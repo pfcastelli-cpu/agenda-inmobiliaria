@@ -2,7 +2,7 @@
 // Correo «ese inmueble ya no está disponible, mira estas opciones» a quien escribió por un portal. Requiere sql/133.
 //   { lead_id, numeros: [n, ...] (1 a 4), enviar: false|true }  →  { ok, asunto, html, destinatario, modo_pruebas }
 // Con enviar=false solo devuelve la vista previa. Quien llama: administrador o coordinador activo de la empresa del lead.
-// Se envía UNA sola vez por lead y respeta correo_modo_pruebas.
+// Se envía UNA sola vez por lead y respeta correo_modo_pruebas. Un envío de prueba no gasta ese único envío.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { marcaCorreo } from '../_shared/marca-correo.ts';
 import { crearTransporte } from '../_shared/transporte-correo.ts';
@@ -32,7 +32,7 @@ Deno.serve(async (req) => {
     if (numeros.length < 1 || numeros.length > 4) return json({ error: 'Elige entre 1 y 4 inmuebles.' }, 400);
 
     const { data: lead } = await admin.from('agenda_leads')
-      .select('id, empresa_id, nombre, email, estado, numero_inmueble, opciones_enviadas_en').eq('id', b.lead_id).maybeSingle();
+      .select('id, empresa_id, nombre, email, estado, numero_inmueble, opciones_enviadas_en, atendido_en, atendido_por').eq('id', b.lead_id).maybeSingle();
     if (!lead) return json({ error: 'No se encontró el lead' }, 404);
     empresaId = lead.empresa_id;
     const { data: m } = await admin.from('agenda_miembros').select('rol').eq('empresa_id', empresaId).eq('usuario_id', u.user.id).eq('activo', true).maybeSingle();
@@ -67,6 +67,7 @@ Deno.serve(async (req) => {
     const { data: pw, error: ePw } = await admin.rpc('agenda_obtener_password_correo', { p_empresa_id: empresaId });
     if (ePw || !pw) throw new Error('No se pudo leer la contraseña de correo.');
 
+    const sinEnviar = { opciones_enviadas_en: null, opciones_inmuebles: null, atendido_en: lead.atendido_en, atendido_por: lead.atendido_por };
     // Se reserva el envío antes de mandar: dos clics seguidos no producen dos correos.
     const { data: reservado } = await admin.from('agenda_leads')
       .update({ opciones_enviadas_en: new Date().toISOString(), opciones_inmuebles: numeros, atendido_en: new Date().toISOString(), atendido_por: u.user.id })
@@ -83,11 +84,13 @@ Deno.serve(async (req) => {
       const remitente = config.correo_remitente_nombre || config.nombre_comercial || 'Agenda de citas';
       await transporte.sendMail({ from: `${remitente} <${config.correo_remitente_email}>`, to: destino, subject: modoPruebas ? `[PRUEBA] ${asunto}` : asunto, html });
     } catch (e) {
-      await admin.from('agenda_leads').update({ opciones_enviadas_en: null, opciones_inmuebles: null, atendido_en: null, atendido_por: null }).eq('id', lead.id);
+      await admin.from('agenda_leads').update(sinEnviar).eq('id', lead.id);
       await registrar('fallido', e instanceof Error ? e.message : String(e));
       throw e;
     }
     await registrar('enviado', null);
+    // En pruebas el correo no le llegó al cliente: el lead queda como estaba para poder escribirle de verdad después.
+    if (modoPruebas) await admin.from('agenda_leads').update(sinEnviar).eq('id', lead.id);
     return json({ ok: true, enviado: true, asunto, destinatario: destino, modo_pruebas: modoPruebas });
   } catch (_e) {
     if (empresaId) await registrarFallo(admin, { empresaId, modulo: 'leads', codigo: 'correo_opciones', operacion: 'enviar_opciones', nivel: 'error' });

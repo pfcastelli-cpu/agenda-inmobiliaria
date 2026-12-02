@@ -46,7 +46,7 @@ export function correoAlternativas(o: OpcionesCorreoAlternativas): { asunto: str
   const cuerpo = `<p style="margin:0 0 6px">Gracias por escribirnos. ${esc(pedido)} <strong>ya no está disponible</strong>, pero no queremos que te quedes buscando: ${varias ? 'estas opciones pueden gustarte' : 'esta opción puede gustarte'}.</p>${tarjetas}`;
 
   const html = correoBase(marca, {
-    titulo: nombre ? `${nombre}, mira estas alternativas` : 'Mira estas alternativas',
+    titulo: `${nombre ? nombre + ', mira' : 'Mira'} ${varias ? 'estas alternativas' : 'esta alternativa'}`,
     preheader: `Ya no está disponible, pero tenemos ${varias ? `${o.opciones.length} opciones` : 'una opción'} para ti.`,
     cuerpo,
     tema: 'hogar',
@@ -57,5 +57,5 @@ export function correoAlternativas(o: OpcionesCorreoAlternativas): { asunto: str
     modoPruebas: o.modoPruebas,
     destinatarioReal: o.destinatarioReal,
   });
-  return { asunto: `${nombre ? nombre + ', ese' : 'Ese'} inmueble ya no está disponible: mira estas opciones`, html };
+  return { asunto: `${nombre ? nombre + ', ese' : 'Ese'} inmueble ya no está disponible: mira ${varias ? 'estas opciones' : 'esta opción'}`, html };
 }

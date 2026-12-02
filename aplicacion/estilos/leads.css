@@ -24,6 +24,7 @@
 #visita-app .ld-dialogo h2 { margin: 0 0 8px; }
 #visita-app .ld-dialogo form { display: grid; gap: 10px; }
 #visita-app .ld .ld-check { display: flex; align-items: flex-start; gap: 8px; font-weight: 400; }
+#visita-app .ld .ld-check input { width: 20px; height: 20px; min-height: 0; flex: none; margin: 1px 0 0; padding: 0; }
 #visita-app .ld-opciones { display: grid; gap: 8px; max-height: 240px; overflow-y: auto; padding: 10px; border: 1px solid var(--v-line); border-radius: 12px; }
 #visita-app .ld-dialogo iframe { width: 100%; height: 360px; border: 1px solid var(--v-line); border-radius: 12px; background: #fff; }
 @media (max-width: 600px) { #visita-app .ld-buscar { grid-column: auto; } }
