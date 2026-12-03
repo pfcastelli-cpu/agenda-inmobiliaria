@@ -32,7 +32,11 @@ export function mensajeContacto(cfgWA: Cfg, ciudad: string | null | undefined, m
   const entrada = motivo === 'sin_respuesta'
     ? 'Seguimos pendientes de su solicitud y no queremos hacerle esperar. Puede escribirle directamente a un asesor aquí:'
     : 'En este momento no hay un asesor conectado a este chat. Puede escribirle directamente aquí:';
-  return `${entrada}\n${lista.map((x) => `• ${x.ciudad}: ${x.enlace}`).join('\n')}`;
+  // Si todas las ciudades comparten un mismo número (central que transfiere), se muestra una sola vez.
+  const porEnlace = new Map<string, string[]>();
+  for (const x of lista) porEnlace.set(x.enlace, [...(porEnlace.get(x.enlace) || []), x.ciudad]);
+  const lineas = porEnlace.size === 1 && lista.length > 1 ? [`• ${lista[0].enlace}`] : [...porEnlace].map(([enlace, ciudades]) => `• ${ciudades.join(', ')}: ${enlace}`);
+  return `${entrada}\n${lineas.join('\n')}`;
 }
 
 // Indicación fija para el bot (va al final de las reglas y manda sobre ellas).

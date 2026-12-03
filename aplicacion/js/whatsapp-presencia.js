@@ -72,6 +72,8 @@ export function iniciarPresenciaWhatsapp({ supabase, empresaId, vistaActual, irA
       .eq('empresa_id', empresaId).eq('requiere_atencion', true).neq('estado', 'cerrada').limit(50);
     const el = aviso();
     if (error || !data) return;
+    const molesto = (c) => /^cliente molesto/i.test(c.motivo_pausa || '');
+    data.sort((a, b) => molesto(b) - molesto(a)); // el cliente molesto encabeza el aviso
     const enWA = vistaActual() === 'whatsapp';
     const nuevas = data.filter((c) => !conocidas.has(c.id));
     conocidas = new Set(data.map((c) => c.id));

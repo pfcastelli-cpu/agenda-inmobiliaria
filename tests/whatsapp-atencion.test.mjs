@@ -11,6 +11,10 @@ test('contacto: solo el de la ciudad; sin ciudad, todos', () => {
   assert.match(t, /wa\.me\/573000000001/); assert.doesNotMatch(t, /573000000002/);
   assert.match(mensajeContacto(cfg, null), /573000000002/);
 });
+test('contacto: un mismo número para todas las ciudades sale una sola vez', () => {
+  const uno = { contactos: { por_ciudad: ['Bogotá', 'Chía', 'Medellín'].map((ciudad) => ({ ciudad, whatsapp: '3000000007' })) } };
+  assert.equal(mensajeContacto(uno, null).match(/wa\.me/g).length, 1);
+});
 test('contacto: nunca hay número si no está configurado o la empresa lo desactivó', () => {
   assert.equal(mensajeContacto({ contactos: { por_ciudad: [] } }, 'Bogotá'), null);
   assert.equal(mensajeContacto({ ...cfg, compartir_whatsapp_asesor: false }, 'Bogotá'), null);

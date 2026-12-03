@@ -15,7 +15,8 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { contextoInmuebles, ejecutarEtiquetas, responderConIA, type MensajeHist } from '../_shared/bot-ia.ts';
 import { registrarFallo } from '../_shared/fallos.ts';
 import { instruccionEquipo, mensajeContacto, quitarEnlacesDeAsesor, TONO } from '../_shared/wa-atencion.ts';
-import { ciudadDeInmueble, marcarContactoEnviado, registrarPeticion, repartirPorTema, usuariosDisponibles } from '../_shared/wa-equipo.ts';
+import { avisarMolestia, ciudadDeInmueble, marcarContactoEnviado, registrarPeticion, repartirPorTema, usuariosDisponibles } from '../_shared/wa-equipo.ts';
+import { PREFIJO_MOLESTIA } from '../_shared/wa-molestia.ts';
 import { descargarMedia, enviarTexto, extensionDe, extraerEntrantes, firmaValida, secretoIgual, soloDigitos, type EntranteWA } from '../_shared/whatsapp.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
@@ -191,6 +192,11 @@ async function procesarEntrante(e: EntranteWA) {
   }
   // Etiquetado básico por palabras (también cuando atiende el bot anterior y la IA nueva no corre): perfil e inmueble.
   await etiquetarPorPalabras(emp.empresaId, conv, e.texto);
+  // Molestia o «nadie me responde»: se marca para una persona aunque conteste el bot anterior.
+  if (!(emp.cfgWA.numeros_bloqueados || []).includes(e.telefono)) {
+    await avisarMolestia(admin, emp.empresaId, emp.cfgWA, conv, e.texto, `https://${String(emp.cfgEmpresa.dominio_publico || 'citas.patrimonios.co').replace(/[^a-zA-Z0-9.-]/g, '')}/`)
+      .catch((err) => console.error('whatsapp-webhook molestia', err instanceof Error ? err.message : err));
+  }
   if (!debeResponderLaPlataforma(emp.cfgWA, e.telefono)) return;
 
   // Reactivación automática de la IA tras N horas sin que un asesor escriba.
@@ -198,7 +204,8 @@ async function procesarEntrante(e: EntranteWA) {
     const { data: ult } = await admin.from('agenda_wa_mensajes').select('creado_en').eq('conversacion_id', conv.id).eq('origen', 'asesor').order('creado_en', { ascending: false }).limit(1).maybeSingle();
     const desde = new Date(ult?.creado_en || conv.pausada_en || conv.creado_en).getTime();
     if (Date.now() - desde > emp.cfgWA.reactivar_ia_horas * 3600 * 1000) {
-      await admin.from('agenda_wa_conversaciones').update({ ia_activa: true, estado: 'ia', motivo_pausa: null, pausada_en: null }).eq('id', conv.id);
+      const motivo = String(conv.motivo_pausa || '').startsWith(PREFIJO_MOLESTIA) ? conv.motivo_pausa : null;
+      await admin.from('agenda_wa_conversaciones').update({ ia_activa: true, estado: 'ia', motivo_pausa: motivo, pausada_en: null }).eq('id', conv.id);
       conv = { ...conv, ia_activa: true, estado: 'ia' };
     }
   }
@@ -231,8 +238,10 @@ async function procesarEntrante(e: EntranteWA) {
   const { data: ultimoEntrante } = await admin.from('agenda_wa_mensajes').select('wa_id').eq('conversacion_id', conv.id).eq('direccion', 'entrada').order('creado_en', { ascending: false }).limit(1).maybeSingle();
   if (ultimoEntrante && e.wa_id && ultimoEntrante.wa_id !== e.wa_id) return;
   // Un asesor pudo pausar la IA mientras tanto.
-  const { data: fresca } = await admin.from('agenda_wa_conversaciones').select('ia_activa').eq('id', conv.id).maybeSingle();
+  const { data: fresca } = await admin.from('agenda_wa_conversaciones').select('ia_activa, requiere_atencion, motivo_pausa').eq('id', conv.id).maybeSingle();
   if (!fresca?.ia_activa) return;
+  // Aviso de molestia pendiente: la respuesta de la IA no lo borra ni lo da por leído.
+  const molesto = !!fresca.requiere_atencion && String(fresca.motivo_pausa || '').startsWith(PREFIJO_MOLESTIA);
 
   const { data: filas } = await admin.from('agenda_wa_mensajes').select('direccion, origen, tipo, texto, creado_en')
     .eq('conversacion_id', conv.id).neq('tipo', 'evento').order('creado_en', { ascending: false }).limit(24);
@@ -283,9 +292,9 @@ async function procesarEntrante(e: EntranteWA) {
   const visibles = ia.r.etiquetas.filter((t) => t.tipo !== 'TEMA' && t.tipo !== 'PERFIL');
   const cambios: Fila = { ultima_etiqueta: visibles.length ? { tipo: visibles[visibles.length - 1].tipo, en: new Date().toISOString() } : conv.ultima_etiqueta ?? null };
   if (visibles.length) cambios.etiquetas = [...new Set([...(conv.etiquetas || []), ...visibles.map((t) => t.tipo)])];
-  if (aviso.pasarAHumano) Object.assign(cambios, { requiere_atencion: true, motivo_pausa: aviso.motivo });
+  if (aviso.pasarAHumano) Object.assign(cambios, { requiere_atencion: true }, molesto ? {} : { motivo_pausa: aviso.motivo });
   // Si la IA ya contestó y no necesita a una persona, no queda «sin leer»: el humano solo ve el globo cuando de verdad hay algo por hacer.
-  else if (iaContesto) cambios.sin_leer = 0;
+  else if (iaContesto && !molesto) cambios.sin_leer = 0;
   await clasificar(emp.empresaId, conv, temas, ia.r.etiquetas, cambios);
   await admin.from('agenda_wa_conversaciones').update(cambios).eq('id', conv.id);
   if (necesitaPersona) await repartirPorTema(admin, emp.empresaId, emp.cfgWA, conv, cambios.tema_id ?? conv.tema_id ?? null, disponibles, `https://${dominio}/`);

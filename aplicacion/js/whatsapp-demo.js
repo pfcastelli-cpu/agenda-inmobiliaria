@@ -50,6 +50,8 @@ Object.assign(convs[1], { tema_id: 't1', asesor_id: 'a-luis', perfiles: ['consig
 Object.assign(convs[2], { tema_id: 't2', asesor_id: 'a-ana', perfiles: ['propietario', 'arrendatario'], inmueble_numero: 312 });
 Object.assign(convs[3], { tema_id: 't1', asesor_id: null, perfiles: [], inmueble_numero: null, alerta: 'inmueble_no_identificado', requiere_atencion: true });
 const conectadosDemo = [{ usuario_id: 'u1', nombre: 'Tú (demo)', disponible: true, puede_responder: true, soy_yo: true }, { usuario_id: 'u2', nombre: 'Ana Torres', disponible: false, puede_responder: true, soy_yo: false }];
+convs.push({ id: 'c5', empresa_id: EMP, telefono: '573000009999', nombre: 'Cliente molesto (demo)', ia_activa: true, estado: 'ia', es_prueba: false, requiere_atencion: true, sin_leer: 3, motivo_pausa: 'Cliente molesto (dice que nadie le responde): «Le he escrito al asesor varias veces y no me responde»', ultimo_texto: 'Le he escrito al asesor varias veces y no me responde', ultimo_en: min(2), ultimo_cliente_en: min(2), tema_id: null, asesor_id: null, perfiles: ['interesado_compra'], inmueble_numero: 403 });
+mensajes.push(m('c5', 3, 'salida', 'bot_anterior', 'Escríbale al asesor para confirmar ese dato.'), m('c5', 2, 'entrada', 'cliente', 'Le he escrito al asesor varias veces y no me responde'));
 const tablas = { agenda_whatsapp_config: [cfg], agenda_wa_conversaciones: convs, agenda_wa_mensajes: mensajes, agenda_wa_temas: temas, agenda_wa_tema_asesores: [], agenda_ciudades: [{ id: 'ci1', nombre: 'Barranquilla' }, { id: 'ci2', nombre: 'Bogotá' }, { id: 'ci3', nombre: 'Medellín' }] };
 function consulta(tabla) {
   const q = { filtros: [], orden: null, lim: 999 };

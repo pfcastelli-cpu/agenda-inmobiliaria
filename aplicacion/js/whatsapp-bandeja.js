@@ -14,7 +14,7 @@ const COLORES = ['#00a884', '#6b3fa0', '#d9534f', '#2f7bd9', '#c77d00', '#009688
 const FILTROS = [['todas', 'Todas', 'Todos los chats'], ['atencion', 'Atención', 'Requieren a una persona'], ['mias', 'Mías', 'Asignadas a mí'], ['cola', 'Sin asignar', 'Nadie las atiende aún'], ['pendientes', 'Pendientes', 'Abiertas, no resueltas'],
   ['ianueva', 'IA nueva', 'Responde la IA de la plataforma'], ['anterior', 'Bot anterior', 'Responde el bot del Script'], ['asesor', 'Con asesor', 'Tienen asesor asignado'], ['pausadas', 'IA en pausa', 'Las atiende una persona'], ['resueltas', 'Resueltas', 'Ya cerradas'], ['prueba', 'Pruebas', 'Números de prueba']];
 const PERFILES = { interesado_arriendo: 'Interesado en arriendo', interesado_compra: 'Interesado en compra', propietario: 'Propietario', arrendatario: 'Arrendatario', consignacion: 'Consignación' };
-const TIPO_TXT = { pide_asesor: 'pide hablar con una persona', fallo_entrega: 'un mensaje no se entregó', inmueble: 'inmueble sin identificar', ia_sin_respuesta: 'la IA no pudo responder', otro: 'requiere atención' };
+const TIPO_TXT = { molesto: 'cliente molesto', pide_asesor: 'pide hablar con una persona', fallo_entrega: 'un mensaje no se entregó', inmueble: 'inmueble sin identificar', ia_sin_respuesta: 'la IA no pudo responder', otro: 'requiere atención' };
 const tituloConv = (c) => `${c.nombre || '+' + c.telefono}${c.inmueble_numero ? ` · Inmueble ${c.inmueble_numero}` : ''}`;
 const zona = { timeZone: 'America/Bogota' };
 const horaCorta = (iso) => new Date(iso).toLocaleTimeString('es-CO', { ...zona, hour: 'numeric', minute: '2-digit' });
@@ -154,6 +154,7 @@ export async function renderWhatsapp({ el, supabase, empresaId, escape, toast, p
     return { orden: a.orden || 'antigua', sonido: a.sonido !== false, repetir: Number.isFinite(Number(a.repetir)) ? Number(a.repetir) : 5, prioridad: Array.isArray(a.prioridad) && a.prioridad.length ? a.prioridad : ['pide_asesor', 'fallo_entrega', 'inmueble', 'ia_sin_respuesta', 'otro'] };
   }
   function tipoAlerta(c) {
+    if (/^cliente molesto/i.test(c.motivo_pausa || '')) return 'molesto';
     return (c.alerta === 'inmueble_no_identificado' ? 'inmueble' : /no se entreg/i.test(c.motivo_pausa || '') ? 'fallo_entrega'
     : /asesor|persona|humano/i.test(c.motivo_pausa || '') ? 'pide_asesor' : !c.motivo_pausa ? 'ia_sin_respuesta' : 'otro');
   }
@@ -163,6 +164,8 @@ export async function renderWhatsapp({ el, supabase, empresaId, escape, toast, p
   function espera(c) { return new Date(c.ultimo_cliente_en || c.ultimo_en || 0).getTime(); }
   function ordenAlertas(a, b) {
     const r = reglaAl();
+    const m = (tipoAlerta(b) === 'molesto') - (tipoAlerta(a) === 'molesto'); // el cliente molesto va primero, sea cual sea el orden elegido
+    if (m) return m;
     if (r.orden === 'reciente') return espera(b) - espera(a);
     if (r.orden === 'prioridad') { const d = r.prioridad.indexOf(tipoAlerta(a)) - r.prioridad.indexOf(tipoAlerta(b)); if (d) return d; }
     return espera(a) - espera(b);
@@ -184,7 +187,7 @@ export async function renderWhatsapp({ el, supabase, empresaId, escape, toast, p
     if (ban) {
       ban.hidden = !pend.length;
       if (pend.length) {
-        const masAntigua = [...pend].sort((a, b) => espera(a) - espera(b))[0];
+        const masAntigua = [...pend].sort((a, b) => (tipoAlerta(b) === 'molesto') - (tipoAlerta(a) === 'molesto') || espera(a) - espera(b))[0];
         ban.innerHTML = `<b>🔔 ${pend.length} ${pend.length === 1 ? 'conversación requiere' : 'conversaciones requieren'} a una persona · toque para abrir</b><small>${esc(tituloConv(masAntigua))} · ${esc(TIPO_TXT[tipoAlerta(masAntigua)])}</small>`;
       }
     }
@@ -318,7 +321,7 @@ export async function renderWhatsapp({ el, supabase, empresaId, escape, toast, p
         ${(conv.perfiles || []).length ? `<div class="wa-etiquetas">${conv.perfiles.map((p) => `<b class="wa-chip wa-perfil">${esc(PERFILES[p] || p)}</b>`).join('')}</div>` : ''}</div>
       <div class="wa-hacc">${poder && puedeTomar && !conv.asesor_id && st.meta.yo ? '<button type="button" class="wa-resolver" id="wa-tomar" title="Quedarte con esta conversación: la IA queda en pausa y la atiendes tú">✋ Tomar</button>' : ''}${poder && puedeTransferir && (conv.asesor_id === st.meta.yo || verTodas) ? '<button type="button" class="wa-resolver" id="wa-transferir" title="Pasar la conversación a otro asesor">↪ Transferir</button>' : ''}${poder && conv.requiere_atencion && conv.estado !== 'cerrada' ? '<button type="button" class="wa-resolver wa-atendido" id="wa-atendido" title="Ya vi este caso: quita el aviso y la IA sigue contestando">✓ Atendido</button>' : ''}${poder ? `<button type="button" class="wa-resolver ${conv.estado === 'cerrada' ? 'wa-reabrir' : ''}" id="wa-resolver" title="${conv.estado === 'cerrada' ? 'Volver a dejar esta conversación como pendiente' : 'El tema quedó resuelto: sale de pendientes'}">${conv.estado === 'cerrada' ? '↩ Reabrir' : '✓ Marcar resuelta'}</button>` : ''}${poder ? `<button type="button" class="wa-interr" id="wa-ia" aria-pressed="${conv.ia_activa}" title="Cuando la IA está activa responde sola; al pausarla, atiende una persona"><i aria-hidden="true"></i>${conv.ia_activa ? 'IA activa' : 'IA en pausa'}</button>` : `<span class="wa-chip ${conv.ia_activa ? 'wa-ia-on' : ''}">${conv.ia_activa ? 'IA activa' : 'IA en pausa'}</span>`}${poder ? '<button type="button" class="wa-icono" id="wa-herr-btn" title="Tema, etiquetas, ofrecer inmuebles y enlaces" aria-label="Más acciones">⋮</button>' : ''}</div></header>
       ${conv.estado === 'cerrada' ? `<p class="wa-aviso wa-aviso-ok">✓ Resuelta${conv.nota_cierre ? ': ' + esc(conv.nota_cierre) : ''}. Si el cliente escribe de nuevo, se reabre sola.</p>` : ''}
-      ${conv.motivo_pausa && !conv.ia_activa ? `<p class="wa-aviso">${esc(conv.motivo_pausa)}</p>` : ''}
+      ${conv.requiere_atencion && tipoAlerta(conv) === 'molesto' ? `<p class="wa-aviso wa-aviso-alerta">⚠ ${esc(conv.motivo_pausa)}</p>` : conv.motivo_pausa && !conv.ia_activa ? `<p class="wa-aviso">${esc(conv.motivo_pausa)}</p>` : ''}
       ${conv.alerta === 'inmueble_no_identificado' ? '<p class="wa-aviso wa-aviso-alerta">⚠ La IA no identificó el inmueble del que habla el cliente. Pregúntale cuál es, o usa los botones de abajo para enviarle el enlace de agendamiento (escribe el número del inmueble) o el de consignar. Queda registrado como caso para corregir.</p>' : ''}
       <div id="wa-panel" class="wa-panel" hidden></div>
       <div class="wa-msgs" id="wa-msgs">${burbujas(msgs)}</div>

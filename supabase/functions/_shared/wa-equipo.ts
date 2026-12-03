@@ -2,6 +2,7 @@
 // Si el SQL 136 todavía no está aplicado, nada de esto rompe la respuesta al cliente.
 import { enviarCorreoEmpresa, esc } from './correo-empresa.ts';
 import { elegirResponsable, esPeticionNueva } from './wa-atencion.ts';
+import { detectarMolestia, motivoMolestia, SOLO_SI_NO_ESTABA_AVISADA } from './wa-molestia.ts';
 
 // deno-lint-ignore no-explicit-any
 type Admin = any;
@@ -41,6 +42,28 @@ export async function registrarPeticion(admin: Admin, conv: Fila): Promise<boole
 
 export async function marcarContactoEnviado(admin: Admin, convId: string) {
   await admin.from('agenda_wa_conversaciones').update({ respaldo_enviado_en: new Date().toISOString() }).eq('id', convId);
+}
+
+// Cliente molesto o que dice que nadie le responde: marca «requiere atención» (en cualquier modo) y avisa por correo una sola vez.
+// No le escribe al cliente. Correo: al asesor asignado; si no hay, al «correo de asesores» de Ajustes de WhatsApp.
+export async function avisarMolestia(admin: Admin, empresaId: string, cfgWA: Fila, conv: Fila, mensaje: string | undefined, urlPlataforma: string) {
+  const tipo = detectarMolestia(mensaje);
+  if (!tipo) return;
+  const cambios = { requiere_atencion: true, motivo_pausa: motivoMolestia(tipo, String(mensaje)) };
+  const { data: primera } = await admin.from('agenda_wa_conversaciones').update(cambios).eq('id', conv.id).or(SOLO_SI_NO_ESTABA_AVISADA).select('id');
+  if (!primera?.length) return;
+  Object.assign(conv, cambios);
+  let destinos = String(cfgWA.contactos?.correo_asesores || '').split(/[,;\s]+/).filter((x) => x.includes('@'));
+  if (conv.asesor_id) {
+    const { data: a } = await admin.from('agenda_asesores').select('correo').eq('empresa_id', empresaId).eq('id', conv.asesor_id).maybeSingle();
+    if (a?.correo) destinos = [a.correo];
+  }
+  if (!destinos.length) return;
+  await enviarCorreoEmpresa(admin, empresaId, {
+    destinos, asunto: `Cliente molesto en WhatsApp: ${conv.nombre || conv.telefono}`, titulo: 'Un cliente necesita atención ya',
+    cuerpo: `<p style="margin:0 0 10px"><b>${esc(conv.nombre || 'Un cliente')}</b> (+${esc(conv.telefono)}) ${tipo === 'sin_respuesta' ? 'dice que nadie le responde' : 'expresa una molestia'}.</p><p style="margin:0">«${esc(String(mensaje).slice(0, 600))}»</p>`,
+    boton: { texto: 'Abrir la conversación', url: urlPlataforma }, tipoLog: 'interno',
+  });
 }
 
 // Asigna la conversación a un responsable del tema que esté disponible. La IA sigue activa hasta que esa persona escriba.
