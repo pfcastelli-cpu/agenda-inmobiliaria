@@ -8,6 +8,8 @@ import { revisarTexto } from './casos-informes.js';
 import { revisarRedaccion } from './casos-ia.js';
 import { clasificarTerminacion } from './casos-inmuebles.js';
 import { ubicacionCaso } from './casos-direcciones.js';
+import { datosCartaHTML, enlazarDatosCarta } from './casos-contrato.js';
+import { resumenEvidencia } from './casos-evidencia.js';
 
 const ROL = { arrendatario: 'el arrendatario', propietario: 'el propietario' };
 const DECISION = { pendiente: ['Esperando respuesta', '#8F5500', '#FFF4DF'], acepta: ['Autorizó', '#0B7A75', '#E3F4F3'], rechaza: ['No autorizó', '#9B1C1C', '#FCE8E8'], sin_respuesta: ['Sin respuesta', '#4F5B6C', '#EEF1F5'] };
@@ -24,7 +26,8 @@ const datosCarta = (caso) => {
   const d = caso.datos || {};
   return { inmueble: ubicacionCaso(caso) || '[inmueble]', fechaAviso: d.fecha_aviso, fechaEntrega: d.fecha_entrega, fechaVencimiento: d.fecha_vencimiento, clasificacion: clasificarTerminacion(d).clave };
 };
-const sugerida = (caso) => ({ segura: 'entrega_a_tiempo', acuerdo: 'entrega_a_tiempo', extemporanea: 'renovado_820' }[clasificarTerminacion(caso.datos || {}).clave] || null);
+const avisoPropietario = (caso) => (caso.datos || {}).solicitante === 'Propietario';
+const sugerida = (caso) => (avisoPropietario(caso) ? null : {  segura: 'entrega_a_tiempo', acuerdo: 'entrega_a_tiempo', extemporanea: 'renovado_820' }[clasificarTerminacion(caso.datos || {}).clave] || null);
 const enviadas = (rows, pl) => (pl === 'otra' ? [] : rows.filter((r) => r.estado === 'enviada' && r.plantilla === pl));
 /** A quién va la carta abierta: las plantillas fijas traen su destinatario; la respuesta libre ('otra') lo elige la persona. */
 const destDe = (st) => (st.clave === 'otra' ? st.destinatario || 'arrendatario' : PLANTILLAS[st.clave].destinatario);
@@ -33,7 +36,10 @@ const destPorDefecto = (caso) => ((caso.datos || {}).solicitante === 'Propietari
 function queFalta(rows, caso) {
   const arr = rows.filter((r) => r.estado === 'enviada' && r.destinatario === 'arrendatario');
   const prop = enviadas(rows, 'aviso_propietario');
-  if (!arr.length && !prop.length) return { icono: '•', texto: sugerida(caso) ? 'Aún no se ha enviado nada en este caso.' : 'Complete las fechas del caso para sugerir la carta correcta.', tono: '#1A2C45', fondo: '#E6ECF5' };
+  const ev = caso.evidencia;
+  if (!arr.length && !prop.length && ev && (ev.propietario || ev.arrendatario)) return { icono: '✔', texto: `Desde esta pantalla no se ha enviado carta, pero por correo ya se escribió. ${resumenEvidencia(ev)}`, tono: '#0B5E5A', fondo: '#E3F4F3' };
+  if (!arr.length && !prop.length) return { icono: '•', texto: avisoPropietario(caso) ? 'El aviso lo dio el propietario. Aún no se ha enviado carta desde esta pantalla.' : sugerida(caso) ? 'Aún no se ha enviado carta desde esta pantalla.' : 'Complete las fechas de abajo para saber cuál carta corresponde.', tono: '#1A2C45', fondo: '#E6ECF5' };
+  if (arr.length && !prop.length && ev?.propietario) return { icono: '✔', texto: `Carta enviada al arrendatario el ${fechaHora(arr[0].enviada_en)}. Al propietario ya se le escribió por correo.`, tono: '#0B5E5A', fondo: '#E3F4F3' };
   if (arr.length && !prop.length) return { icono: '⚠', texto: `Carta enviada al arrendatario el ${fechaHora(arr[0].enviada_en)}. Falta avisar al propietario.`, tono: '#8F5500', fondo: '#FFF4DF' };
   if (!arr.length) return { icono: '⚠', texto: 'Se avisó al propietario, pero falta enviar la carta al arrendatario.', tono: '#8F5500', fondo: '#FFF4DF' };
   const dec = prop[0].propietario_decision || 'pendiente';
@@ -42,18 +48,30 @@ function queFalta(rows, caso) {
 
 export function panelHTML(caso, rows, st, escape, modoPruebas = true) {
   const falta = queFalta(rows, caso); const sug = sugerida(caso);
-  const boton = (clave, principal) => {
-    const p = PLANTILLAS[clave]; const ya = enviadas(rows, clave)[0];
-    return `<div style="flex:1;min-width:210px"><button type="button" class="v-btn ${principal ? 'v-primary' : 'v-quiet'}" style="width:100%;min-height:48px" data-com-abrir="${clave}">${ya ? 'Ya enviada · ' + fechaHora(ya.enviada_en) : escape(p.boton)}</button><div class="v-muted" style="font-size:12px;margin-top:4px">Va ${ROL[p.destinatario].replace('el ', 'al ')} · ${escape(p.ayuda)}</div></div>`;
-  };
-  const botones = caso.tipo === 'terminacion' ? Object.keys(PLANTILLAS).filter((k) => k !== 'otra').map((k) => boton(k, k === sug || (k === 'aviso_propietario' && !sug))).join('') : '';
-  const botonResp = `<div style="flex:1;min-width:210px"><button type="button" class="v-btn ${caso.tipo === 'terminacion' ? 'v-quiet' : 'v-primary'}" style="width:100%;min-height:48px" data-com-responder>✍ Responder (la IA redacta)</button><div class="v-muted" style="font-size:12px;margin-top:4px">Usted dice qué quiere contestar, la IA escribe el borrador y usted lo corrige y lo envía desde aquí.</div></div>`;
+  const tarjeta = ({ attr, titulo, para, ayuda, accion, rec, abierta, ya }) => `<div style="display:flex;flex-direction:column;gap:6px;border:2px solid ${rec || abierta ? '#1A2C45' : 'var(--v-line)'};border-radius:12px;padding:12px;background:${abierta ? '#EEF3FA' : '#fff'}">
+      ${rec ? '<span style="align-self:flex-start;font-size:12px;font-weight:700;color:#fff;background:#0B7A75;border-radius:999px;padding:2px 10px">Recomendada para este caso</span>' : ''}
+      <strong style="font-size:16px">${escape(titulo)}</strong><span class="v-muted" style="font-size:13px">Le llega a: <b>${para}</b>. ${escape(ayuda)}</span>
+      ${ya ? `<span style="font-size:13px;font-weight:700;color:#0B5E5A">✓ Ya se envió el ${escape(fechaHora(ya.enviada_en))}</span>` : ''}
+      <button type="button" class="v-btn ${rec || abierta ? 'v-primary' : ''}" style="margin-top:auto;width:100%;min-height:48px" ${attr}>${abierta ? 'Abierta abajo ↓' : accion}</button></div>`;
+  const carta = (clave) => { const p = PLANTILLAS[clave]; return tarjeta({ attr: `data-com-abrir="${clave}"`, titulo: p.boton, para: `el ${p.destinatario}`, ayuda: p.ayuda, accion: 'Ver y preparar esta carta →', rec: clave === sug, abierta: st.clave === clave, ya: enviadas(rows, clave)[0] }); };
+  const esTerm = caso.tipo === 'terminacion';
+  const porPropietario = esTerm && avisoPropietario(caso);
+  const delArr = ['entrega_a_tiempo', 'renovado_820'];
+  const principales = !esTerm || porPropietario ? [] : [...(sug ? [sug] : delArr), 'aviso_propietario'];
+  const otras = !esTerm || porPropietario ? [] : delArr.filter((k) => !principales.includes(k));
+  const libre = tarjeta({ attr: 'data-com-responder', titulo: 'Escribir otra respuesta', para: 'quien usted elija', ayuda: 'Usted dice qué quiere contestar, la IA escribe el borrador y usted lo corrige.', accion: '✍ Escribir respuesta →', rec: !esTerm, abierta: st.clave === 'otra' });
+  const rejilla = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-top:8px';
   return `<div class="v-card" id="com-panel" style="margin-top:12px;padding:16px;border:1px solid var(--v-line);border-radius:12px">
     <h3>Comunicaciones</h3>
     ${caso.tipo === 'terminacion' ? `<div role="status" style="margin:8px 0;padding:10px 12px;border-radius:10px;background:${falta.fondo};color:${falta.tono};font-weight:600">${falta.icono} ${escape(falta.texto)}</div>` : ''}
     <div id="com-aviso" role="status" style="font-weight:600;color:#0B7A75">${st.aviso ? escape(st.aviso) : ''}</div>
     ${modoPruebas ? '<div style="margin:6px 0;padding:6px 10px;border-radius:8px;background:#FFF1D6;color:#7A4B00;font-size:13px"><strong>Modo de pruebas:</strong> nada llega a clientes; todo va a la dirección de pruebas.</div>' : ''}
-    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:10px">${botones}${botonResp}</div>
+    ${esTerm ? datosCartaHTML(caso, escape) : ''}
+    <h4 style="margin:16px 0 0">Qué quiere enviar</h4>
+    <p class="v-muted" style="margin:2px 0 0;font-size:13px">Cada botón abre el correo ya redactado para que lo revise. Nada se envía hasta que usted pulse «Enviar» y confirme.</p>
+    ${porPropietario ? '<p class="v-note" style="margin:8px 0 0">El aviso lo dio el propietario. Las cartas listas son para cuando avisa el arrendatario, por eso no se ofrecen. Si el dato está mal, cámbielo arriba en «Quién avisó».</p>' : ''}
+    <div style="${rejilla}">${principales.map(carta).join('')}${libre}</div>
+    ${otras.length ? `<details style="margin-top:8px" ${otras.includes(st.clave) ? 'open' : ''}><summary style="cursor:pointer;min-height:36px;font-size:14px">Ver la otra carta (según las fechas no corresponde)</summary><div style="${rejilla}">${otras.map(carta).join('')}</div></details>` : ''}
     ${st.clave ? editorHTML(caso, st, escape) : ''}
     <h4 style="margin:18px 0 6px">Historial</h4>
     ${rows.length ? `<ul style="list-style:none;padding:0;margin:0;display:grid;gap:8px">${rows.map((r) => {
@@ -154,11 +172,13 @@ export function montarPanel(host, ctx, caso, rows, st, alEnviar) {
 
 function enlazar(el, ctx, caso, rows, st, repintar, alEnviar) {
   const $ = (s) => el.querySelector(s);
+  const aEditor = () => el.querySelector('#com-editor')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  enlazarDatosCarta(el, ctx, caso, clasificarTerminacion, () => { Object.assign(st, nuevoEstado()); st.aviso = 'Datos guardados. Las cartas ya usan las fechas nuevas.'; ctx.recargarCaso?.(); });
   el.querySelectorAll('[data-com-abrir]').forEach((b) => {
-    b.onclick = () => { const b0 = borrador(b.dataset.comAbrir, datosCarta(caso)); Object.assign(st, { clave: b0.clave, asunto: b0.asunto, secciones: b0.secciones, forzar: false, rows }); repintar(); };
+    b.onclick = () => { const b0 = borrador(b.dataset.comAbrir, datosCarta(caso)); Object.assign(st, { clave: b0.clave, asunto: b0.asunto, secciones: b0.secciones, forzar: false, rows }); repintar(); aEditor(); };
   });
   el.querySelectorAll('[data-com-responder]').forEach((b) => {
-    b.onclick = () => { Object.assign(st, { clave: 'otra', destinatario: destPorDefecto(caso), asunto: '', secciones: [{ id: 'r1', titulo: 'Párrafo 1', texto: '', activa: true }], forzar: false, rows, ia: null, redactor: {} }); repintar(); };
+    b.onclick = () => { Object.assign(st, { clave: 'otra', destinatario: destPorDefecto(caso), asunto: '', secciones: [{ id: 'r1', titulo: 'Párrafo 1', texto: '', activa: true }], forzar: false, rows, ia: null, redactor: {} }); st.asunto = `Respuesta a su mensaje · ${datosCarta(caso).inmueble}`; repintar(); aEditor(); };
   });
   if (st.aviso && !st.clave) { const a = $('#com-aviso'); if (a) a.textContent = st.aviso; delete st.aviso; }
   if (!st.clave) return;

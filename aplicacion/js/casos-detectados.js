@@ -196,7 +196,8 @@ export async function cargarProcedenciaCaso(supabase, caso) {
   const d = caso.datos || {};
   const ids = Array.isArray(d.correos_origen) ? d.correos_origen : [];
   let cs = [];
-  if (ids.length) {
+  if (caso.correosExtra?.length) cs = caso.correosExtra; // asambleas: los correos que nombran el edificio
+  else if (ids.length) {
     const r = await supabase.from('agenda_inmueble_correos').select('*').in('id', ids).order('fecha', { ascending: true });
     cs = r.data || [];
   } else if (d.n_inmueble) {

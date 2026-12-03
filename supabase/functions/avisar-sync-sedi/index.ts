@@ -36,7 +36,16 @@ Deno.serve(async (req) => {
   }
 
   const { count: nCola } = await admin.from('agenda_sedi_cola').select('id', { count: 'exact', head: true }).eq('empresa_id', empresaId).in('estado', ['pendiente', 'error']);
-  const { count: nCorreos } = await admin.from('agenda_inmueble_correos').select('id', { count: 'exact', head: true }).eq('empresa_id', empresaId).eq('estado', 'activo').eq('sedi_estado', 'pendiente').not('inmueble_cod', 'is', null);
+  // Igual que la pantalla: solo temas que importan, de los últimos 30 días, y un pendiente por inmueble y tema.
+  const grupos = new Set<string>();
+  const desde = new Date(Date.now() - 30 * 86400000).toISOString();
+  for (let i = 0; i < 10000; i += 1000) {
+    const { data } = await admin.from('agenda_inmueble_correos').select('inmueble_cod, categoria').eq('empresa_id', empresaId).eq('estado', 'activo').eq('sedi_estado', 'pendiente').not('inmueble_cod', 'is', null)
+      .in('categoria', ['TERMINACION', 'ENTREGA', 'REPARACION', 'PQR', 'ASAMBLEA']).gte('fecha', desde).order('id').range(i, i + 999);
+    (data || []).forEach((x) => grupos.add(`${x.inmueble_cod}|${x.categoria}`));
+    if (!data || data.length < 1000) break;
+  }
+  const nCorreos = grupos.size;
   const total = (nCola ?? 0) + (nCorreos ?? 0);
   if (total === 0) return json({ ok: true, enviado: false, pendientes: 0, motivo: 'No hay nada pendiente con Sedi.' });
 
@@ -55,7 +64,7 @@ Deno.serve(async (req) => {
   if (!destinos.length) return json({ ok: true, enviado: false, pendientes: total, motivo: 'No hay a quién avisar.' });
 
   const marca = marcaCorreo(config);
-  const cuerpo = `<p style="margin:0 0 12px">Hay <strong>${total}</strong> cosa${total === 1 ? '' : 's'} por pasar a Sedi: ${nCola ?? 0} acción${(nCola ?? 0) === 1 ? '' : 'es'} de la lista y ${nCorreos ?? 0} correo${(nCorreos ?? 0) === 1 ? '' : 's'} por anotar.</p>
+  const cuerpo = `<p style="margin:0 0 12px">Hay <strong>${total}</strong> cosa${total === 1 ? '' : 's'} por pasar a Sedi: ${nCola ?? 0} acción${(nCola ?? 0) === 1 ? '' : 'es'} de la lista y ${nCorreos} asunto${nCorreos === 1 ? '' : 's'} de correo por anotar.</p>
     <p style="margin:0 0 8px">Para sincronizar, abra Claude con la sesión de Sedi abierta y pegue esto:</p>
     <div style="background:#F2F5F9;border-radius:8px;padding:12px;font-size:14px">${esc(INSTRUCCION)}</div>`;
   const html = correoBase(marca, {

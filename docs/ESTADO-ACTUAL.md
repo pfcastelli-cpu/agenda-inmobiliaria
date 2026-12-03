@@ -35,12 +35,37 @@ Actualizado: 02-dic-2026. Detalle anterior: `docs/historico/ESTADO-2026-12-02-co
 - WhatsApp: la IA atiende primero y no escribe números de asesores; «Disponible»; respaldo si nadie contesta (`whatsapp-respaldo`, cron cada 5 min, SQL `137`); reparto por tema (apagado); «Cargar las 5 plantillas de Meta»; «Escribir a un número». SQL `136` aplicado. Modo sigue «pruebas».
 - Verificado: pruebas 104/104, build, funciones rechazan llamadas sin credencial. NO probado con Meta ni Claude reales.
 - Quien da el teléfono de entrada sigue siendo el bot anterior (Apps Script) hasta pasar a «Bot nuevo».
-- Falta cargar en Ajustes de WhatsApp: plantillas (botón y Guardar), números por ciudad, contabilidad y locativas, correo de asesores y responsables por tema; luego probar con el número de prueba.
+- Plantillas de Meta cargadas (5, 2-dic, directo en la base). Falta en Ajustes de WhatsApp: números por ciudad, contabilidad y locativas, correo de asesores y responsables por tema; luego probar con el número de prueba.
 
 ## Casos: ver el pasado (publicado 2-dic)
 - La vista normal de Casos ahora incluye lo de los últimos 3 meses (`casos-inmuebles.js`, `casos-panorama.js`). Probado con datos de ejemplo; 104/104 y build OK. Los correos archivados empiezan a finales de agosto de 2026.
 
+## LOCAL sin publicar (2-dic, noche): Leads y puente con Calendar
+- Leads: botón «Enviar correo para agendar» (`responder-lead` con `invitar`, sin desplegar), marcas «enviado» / «ya agendó», enlace de reserva en el mensaje de WhatsApp Web (`leads-invitacion.js`).
+- `sincronizacion/puente-calendar.gs` (dos sentidos, cada 10 min) + ajuste del importador: pegar ambos en «SEDI A SUPABASE», quitar `IMPORTAR_DESDE` o poner hoy, `PRUEBA_puenteEnSeco()` → `puenteCalendar()` → `activarPuente()`. No instalado. Los bloqueos de Calendar sin datos de cliente ni inmueble no se importan.
+- Número 3CX (304 330 9619) cargado en las 9 ciudades de WhatsApp; mostrarlo una sola vez requiere redesplegar `whatsapp-webhook` y `whatsapp-respaldo`.
+- 108/108 y build OK; Leads probado solo en `leads-demo.html`.
+
+## LOCAL sin publicar (2-dic, noche): arreglos de Casos
+- Cartas con botones claros, datos editables (vencimiento tomado de `agenda_arrendatarios`) y asuntos nuevos. Terminaciones muestran lo ya escrito según correos (`casos-evidencia.js`); el estado lo cambia la persona.
+- Asambleas: citación con 2.ª convocatoria en el encabezado, correos ligados por nombre del edificio, no se autocierran con convocatoria pendiente (`casos-asamblea.js`). Sedi: solo 5 temas, 30 días, agrupado (`casos-sedi-correos.js`).
+- Falta con permiso: push; desplegar `avisar-sync-sedi`; pegar `archivo-correos-inmuebles.gs`; corregir en la base los correos Cavipetrol (27-28 nov) puestos en 518 (son del 253); reabrir el caso Cavipetrol (botón en pantalla).
+- 113/113 y build OK; pantallas probadas solo con datos inventados.
+
+## Publicado 3-dic: alerta de cliente molesto en WhatsApp (commit ee73d70, autorizado por Felipe)
+- `_shared/wa-molestia.ts`: marca «requiere atención» por «nadie me responde» o molestia en cualquier modo; va primero y manda correo (asesor asignado o «correo de asesores»). No escribe al cliente. `whatsapp-webhook` desplegada (sin JWT; sin firma responde 401). Incluyó mostrar una sola vez el número repetido en el webhook (`whatsapp-respaldo` NO redesplegada).
+- Falta: llenar «correo de asesores» en Ajustes de WhatsApp (vacío). Sin ver aún con un mensaje real; no marca hacia atrás.
+- Revisión de 50 chats (3-dic): el bot anterior da la administración errada en muchos; sin corregir.
+
+## Publicado 3-dic: reparaciones locativas
+- Fecha: las nacidas de correos usan el primer correo («Reportado»); campos fecha de reporte / inicio / fin de obra. Las 40 de Sedi no traen correo: 14 muestran «Último correo de reparación» del inmueble (solo referencia) y 26 quedan «Sin fecha» (hay que anotarla).
+- Póliza de hogar sale de `agenda_inmuebles.canon_tarifa_etiqueta` (premium/black/platino): alerta y casilla bloqueada.
+- Botones Finalizar / Descartar / Reabrir y «Pasar este caso a Sedi» (las 38 de correo tienen `sincroniza_sedi=false`; la cola estaba vacía).
+- `sql/138-casos-pasar-a-sedi.sql` APLICADO el 3-dic (encola «crear» al marcar y los cambios de fechas/pago/responsable). La cola se pasa a Sedi a mano o con Claude en Chrome; de Sedi hacia acá no hay sincronización de casos (carga única del 28-nov).
+- 119/119 y build OK; pantalla probada solo con datos inventados.
+
 ## Salida a producción
+- Paralelo con Calendar: solo va de Calendar a la plataforma. La copia horaria (`importarCitasCalendar`) es anónima, para informes, y NO bloquea horarios; `importarCitasAAgenda()` trae citas completas y no tiene activador. Si se mueve en la plataforma una cita importada, el importador la devuelve a la hora de Calendar. No quitar una ciudad de `CALENDARIOS` (cancelaría sus citas futuras importadas).
 - Plan y pruebas: `docs/PLAN-SALIDA-PRODUCCION.md`. Modo de pruebas de correo ACTIVO; WhatsApp en «pruebas»; Laura y Luisa sin acceso.
 - Verificado 2-dic: aplicados SQL 084, 085, 092–096, 103, 110, 120–132; aplicado 133 (2-dic); NO aplicados 111 y 112. Verificación de correo en reservas: encendida. Cron: sin fallos en 7 días.
 - Pruebas automáticas 95/95 y build OK (2-dic).

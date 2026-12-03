@@ -7,12 +7,13 @@ import { rotuloInmueble } from './casos-direcciones.js';
 
 const PARTE = { propietario: 'Propietario', arrendatario: 'Arrendatario', interno: 'Interno', otro: 'Otro' };
 const lt = { caso: null, filtro: 'todo', pruebas: false, busca: '', abierto: null };
-const st = { cod: '', contrato: '', tema: '' };
+const st = { cod: '', contrato: '', tema: '', otros: false };
+const RELEVANTES = new Set(['TERMINACION', 'ENTREGA', 'REPARACION', 'PQR', 'ASAMBLEA']);
 const TEMA = { TERMINACION: 'Terminación', ENTREGA: 'Entrega', REPARACION: 'Reparación', PQR: 'Queja (PQR)', ASAMBLEA: 'Asamblea', CAPTACION: 'Captación' };
 const fechaCorta = (iso) => (iso ? new Date(iso).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'America/Bogota' }) : '—');
 const fechaHora = (iso) => new Date(iso).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short', hour12: false, timeZone: 'America/Bogota' });
 
-export function reiniciarCorreos() { st.cod = ''; st.contrato = ''; st.tema = ''; }
+export function reiniciarCorreos() { st.cod = ''; st.contrato = ''; st.tema = ''; st.otros = false; }
 
 async function cargar(supabase, empresaId) {
   const [c, r] = await Promise.all([
@@ -55,7 +56,9 @@ function tarjetaResumen(r, correos, escape) {
 
 export async function pintarCorreos(ctx, cabecera, enlazar) {
   const { el, supabase, empresaId, escape } = ctx;
-  const { correos, resumenes, nombres, error } = await cargar(supabase, empresaId);
+  const { correos: todosCorreos, resumenes, nombres, error } = await cargar(supabase, empresaId);
+  const correos = st.otros ? todosCorreos : todosCorreos.filter((x) => RELEVANTES.has(x.categoria));
+  const ocultos = todosCorreos.length - correos.length;
   const lista = inmuebles(correos, nombres);
   const porAsignar = correos.filter((x) => !x.inmueble_cod);
   if (st.cod && st.cod !== '__por_asignar' && !lista.some((i) => i.cod === st.cod)) st.cod = '';
@@ -83,10 +86,12 @@ export async function pintarCorreos(ctx, cabecera, enlazar) {
       <div style="display:grid;gap:10px;margin-top:12px">${tarjetas}</div><div id="cor-lt" style="margin-top:14px"></div>`;
   }
   el.innerHTML = `${cabecera}
-    <p class="v-note" style="margin-top:12px">Aquí está el historial de cada inmueble: los correos importantes que llegan y salen de solicitudes@, info@ y contabilidad@. Gemini los lee y deja solo terminaciones, entregas, reparaciones, quejas, asambleas y captaciones. Cada correo tiene una copia en Drive (con sus adjuntos) que cualquier persona de la empresa puede abrir.</p>
+    <p class="v-note" style="margin-top:12px">Aquí está el historial de cada inmueble: terminaciones, entregas, reparaciones, quejas y asambleas que llegan y salen de solicitudes@, info@ y contabilidad@. Cada correo tiene una copia en Drive (con sus adjuntos) que cualquier persona de la empresa puede abrir.</p>
     ${correos.length ? `<div style="position:sticky;top:0;z-index:15;background:#1A2C45;color:#fff;padding:10px 14px;border-radius:10px;margin-top:12px;display:flex;gap:14px;flex-wrap:wrap;align-items:center"><input id="cor-buscar-inm" class="v-input" type="search" autocomplete="off" placeholder="Buscar: N° (ej. 518), dirección o conjunto" style="min-width:260px;max-width:340px"><label style="display:flex;gap:8px;align-items:center;font-weight:700">Inmueble<select id="cor-inmueble" class="v-input" style="max-width:360px">${opciones}</select></label><span style="font-size:15px"><strong>${st.cod === '__por_asignar' ? 'Correos sin inmueble' : escape(rotuloInmueble(st.cod)) + (lista.find((i) => i.cod === st.cod)?.nombre ? ' · ' + escape(lista.find((i) => i.cod === st.cod).nombre) : '')}</strong></span></div>` : ''}
+    <label style="display:flex;gap:8px;align-items:center;min-height:40px;margin-top:8px;font-size:14px"><input type="checkbox" id="cor-otros" ${st.otros ? 'checked' : ''}> Ver también pagos, captaciones y otros${ocultos ? ` (${ocultos} ocultos)` : ''}</label>
     ${cuerpo}`;
   enlazar();
+  el.querySelector('#cor-otros').onchange = (e) => { st.otros = e.target.checked; pintarCorreos(ctx, cabecera, enlazar); };
   const sel = el.querySelector('#cor-inmueble');
   if (sel) sel.onchange = () => { st.cod = sel.value; st.contrato = ''; pintarCorreos(ctx, cabecera, enlazar); };
   const bus = el.querySelector('#cor-buscar-inm');
@@ -138,36 +143,4 @@ function enlazarPorAsignar(ctx, repintar) {
     };
   });
   el.querySelectorAll('[data-asig-no]').forEach((b) => { b.onclick = async () => { await supabase.from('agenda_inmueble_correos').update({ estado: 'descartado' }).eq('id', b.dataset.asigNo); repintar(); }; });
-}
-
-/* ----------------------- Pendientes para anotar en Sedi ----------------------- */
-export async function contarCorreosPendientesSedi(supabase, empresaId) {
-  const { count } = await supabase.from('agenda_inmueble_correos').select('id', { count: 'exact', head: true }).eq('empresa_id', empresaId).eq('estado', 'activo').eq('sedi_estado', 'pendiente').not('inmueble_cod', 'is', null);
-  return count || 0;
-}
-
-export async function pintarPendientesSedi(host, ctx, repintar) {
-  const { supabase, empresaId, escape } = ctx;
-  const { data } = await supabase.from('agenda_inmueble_correos').select('*').eq('empresa_id', empresaId).eq('estado', 'activo').eq('sedi_estado', 'pendiente').not('inmueble_cod', 'is', null).order('fecha', { ascending: true }).limit(300);
-  const filas = data || [];
-  host.innerHTML = `<h3 style="margin:22px 0 4px">Correos por anotar en Sedi (${filas.length})</h3>
-    <p class="v-muted" style="margin:0 0 8px">Nadie tiene que acordarse: cada correo importante aparece aquí con el texto ya listo. Usted recibe un aviso por correo cuando hay pendientes; con la sesión de Sedi abierta en Claude, los pasa y los marca como hechos.</p>
-    ${filas.length === 0 ? '<div class="v-empty"><h3>No hay correos pendientes de Sedi</h3></div>' : `
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><button type="button" class="v-btn v-primary" id="cor-avisar">Avisarme por correo ahora</button><button type="button" class="v-btn v-quiet" id="cor-todos-hechos">Marcar todos como hechos</button><span id="cor-msg" class="v-muted" role="status"></span></div>
-    <div style="display:grid;gap:10px">${filas.map((x) => `<div class="v-card" style="padding:12px 14px;border:1px solid var(--v-line);border-radius:10px">
-      <div class="v-muted" style="font-size:13px">${escape(rotuloInmueble(x.inmueble_cod))} · ${escape(x.contrato_ref || 'sin contrato')} · ${escape(fechaHora(x.fecha))}</div>
-      <div style="margin-top:4px">${escape(x.sedi_texto || x.resumen || '')}</div>
-      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button type="button" class="v-btn v-quiet" data-cor-hecho="${x.id}">Marcar hecho</button><button type="button" class="v-btn v-quiet" data-cor-omitir="${x.id}">Omitir</button></div></div>`).join('')}</div>`}`;
-  const marcar = async (ids, estado) => { await supabase.from('agenda_inmueble_correos').update({ sedi_estado: estado, sedi_hecho_en: new Date().toISOString() }).in('id', ids); repintar(); };
-  host.querySelectorAll('[data-cor-hecho]').forEach((b) => { b.onclick = () => marcar([b.dataset.corHecho], 'hecho'); });
-  host.querySelectorAll('[data-cor-omitir]').forEach((b) => { b.onclick = () => marcar([b.dataset.corOmitir], 'omitido'); });
-  const todos = host.querySelector('#cor-todos-hechos');
-  if (todos) todos.onclick = () => marcar(filas.map((x) => x.id), 'hecho');
-  const av = host.querySelector('#cor-avisar');
-  if (av) av.onclick = async () => {
-    const msg = host.querySelector('#cor-msg'); av.disabled = true; msg.textContent = 'Enviando el aviso…';
-    const { data, error } = await supabase.functions.invoke('avisar-sync-sedi', { body: { empresa_id: ctx.empresaId, manual: true } });
-    av.disabled = false;
-    msg.textContent = error || !data || !data.ok ? 'No se pudo enviar el aviso: ' + ((data && data.error) || (error && error.message) || 'error desconocido') : data.enviado ? (data.pruebas ? 'Aviso enviado a la dirección de pruebas.' : 'Aviso enviado a los administradores.') : (data.motivo || 'No se envió.');
-  };
 }

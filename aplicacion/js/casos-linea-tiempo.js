@@ -105,7 +105,7 @@ export async function cargarEventos(supabase, caso, estados = {}) {
     supabase.from('agenda_casos_eventos').select('*').eq('caso_id', caso.id), // si sql/122 no está aplicado, viene vacío
     correosP,
   ]);
-  const delTema = (cor.data || []).filter((x) => FAMILIA[x.categoria] === caso.tipo && (!caso.contrato_ref || !x.contrato_ref || x.contrato_ref === caso.contrato_ref));
+  const delTema = caso.correosExtra || (cor.data || []).filter((x) => FAMILIA[x.categoria] === caso.tipo && (!caso.contrato_ref || !x.contrato_ref || x.contrato_ref === caso.contrato_ref));
   const eventos = construirEventos(caso, { seg: seg.data || [], arch: arch.data || [], com: com.data || [], cola: cola.data || [], cambios: cambios.data || [], estados });
   return eventos.concat(delTema.map(eventoDeCorreo));
 }
@@ -131,7 +131,7 @@ const CSS = `
 .lt-controles{display:flex;flex-direction:column;gap:8px;margin:0 0 6px}
 .lt-filtros{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;max-width:100%}
 .lt-btn{font:inherit;font-size:14px;min-height:44px;min-width:44px;padding:0 16px;border-radius:999px;border:1px solid var(--lt-gris);background:var(--lt-bg);color:var(--lt-azul);cursor:pointer;white-space:nowrap}
-.lt-btn[aria-pressed="true"]{background:var(--lt-azul);color:#fff;border-color:var(--lt-azul);font-weight:700}
+.lt-btn[aria-pressed="true"]{background:var(--lt-azul)!important;color:#fff!important;border-color:var(--lt-azul);font-weight:700}
 .lt-fila-c{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
 .lt-busca{flex:1;min-width:180px;min-height:44px;font:inherit}
 .lt-chk{display:flex;gap:8px;align-items:center;min-height:44px;font-size:14px}
@@ -318,7 +318,7 @@ export function montarLineaTiempo(host, eventos, st, escape) {
       <div class="lt-filtros" role="group" aria-label="Filtrar por tipo">${FILTROS.map(([k, t]) => `<button type="button" class="lt-btn" data-lt-filtro="${k}" aria-pressed="${st.filtro === k}">${t}</button>`).join('')}</div>
       <div class="lt-fila-c">
         <input id="lt-busca" class="v-input lt-busca" type="search" placeholder="Buscar en la línea de tiempo" aria-label="Buscar en la línea de tiempo" value="${esc(st.busca || '')}">
-        <label class="lt-chk"><input type="checkbox" id="lt-pruebas" ${st.pruebas ? 'checked' : ''}> Mostrar pruebas${nPruebas ? ` (${nPruebas})` : ''}</label>
+        ${nPruebas ? `<label class="lt-chk"><input type="checkbox" id="lt-pruebas" ${st.pruebas ? 'checked' : ''}> Incluir envíos de prueba, que no llegaron al cliente (${nPruebas})</label>` : ''}
         <button type="button" id="lt-orden" class="lt-btn"></button>
       </div></div>
       <p class="lt-cuenta" id="lt-cuenta" aria-live="polite"></p>` : ''}
@@ -416,7 +416,7 @@ export function montarLineaTiempo(host, eventos, st, escape) {
 
   if (hayEventos) {
     host.querySelectorAll('[data-lt-filtro]').forEach((b) => { b.onclick = () => { st.filtro = b.dataset.ltFiltro; pintar(); }; });
-    host.querySelector('#lt-pruebas').onchange = (ev) => { st.pruebas = ev.target.checked; pintar(); };
+    const chk = host.querySelector('#lt-pruebas'); if (chk) chk.onchange = (ev) => { st.pruebas = ev.target.checked; pintar(); };
     host.querySelector('#lt-orden').onclick = () => { st.orden = st.orden === 'nuevo' ? 'antiguo' : 'nuevo'; pintar(); };
     host.querySelector('#lt-busca').oninput = (ev) => { st.busca = ev.target.value; pintar(); };
   }

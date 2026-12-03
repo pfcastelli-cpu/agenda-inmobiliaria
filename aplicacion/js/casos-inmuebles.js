@@ -10,9 +10,14 @@ import { cargarEventos, montarLineaTiempo, eventoDeCorreo, FAMILIA } from './cas
 const escapeAttr = (t) => String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 import { balonCaso, htmlBalon, enlazarBalon } from './casos-balon.js';
 import { cargarCorreosEmpresa, agruparDetectados, comoCaso, estadoPqrDet, visibleDet, fechaAsambleaDet, htmlDetalleDetectado, enlazarDetalleDetectado, fichaHtml, htmlPorClasificar, htmlProcedencia, cargarProcedenciaCaso, textoCorreos } from './casos-detectados.js';
-import { pintarCorreos, pintarPendientesSedi, contarCorreosPendientesSedi, reiniciarCorreos } from './casos-correos.js';
+import { pintarCorreos, reiniciarCorreos } from './casos-correos.js';
+import { pintarPendientesSedi, contarCorreosPendientesSedi } from './casos-sedi-correos.js';
+import { completarVencimientos } from './casos-contrato.js';
+import { cargarContactos, evidenciaTerminacion, balonConEvidencia, htmlEvidencia } from './casos-evidencia.js';
+import { ultimaFechaAsamblea, proximaCitacion, textoCita, htmlCitacion, enlazarCitacion, correosDeAsamblea, evidenciaAsamblea, htmlCorreosAsamblea } from './casos-asamblea.js';
+import { traerTodo } from './traer-todo.js';
 import { cargarAjustes, htmlAjustes, enlazarAjustes, pedirOpinion, htmlOpinion } from './casos-ia.js';
-import { htmlQueSigue, htmlClasificacion, leerClasificacion, bloqueoDeEstado } from './casos-mantenimiento.js';
+import { htmlQueSigue, htmlClasificacion, leerClasificacion, bloqueoDeEstado, htmlAlertaPoliza, htmlCerrarReparacion, enlazarCerrarReparacion, fechaDeReporte, fechaPistaCorreos } from './casos-mantenimiento.js';
 import { htmlCierre, leerCierre, faltaParaCerrar } from './casos-cierre.js';
 import { cargarActas, htmlPanelActa, enlazarPanelActa } from './casos-actas.js';
 import { cargarDirecciones, dirInmueble, ubicacionCaso, listaInmuebles } from './casos-direcciones.js';
@@ -104,7 +109,7 @@ const textoBuscable = (c) => { const d = c.datos || {}; return [c.titulo, c.copr
 const ESTADOS_FIN = ['realizada', 'cerrada', 'cerrado', 'descartado'];
 const diasDesde = (iso, hoy) => Math.round((new Date(hoy + 'T12:00:00') - new Date(String(iso).slice(0, 10) + 'T12:00:00')) / 86400000);
 /** Vigente = no cerrado, y (si es terminación) con entrega no pasada hace más de 60 días. */
-const vigente = (c, hoy) => !c.cerrado_en && !ESTADOS_FIN.includes(c.estado) && !(c.tipo === 'asamblea' && c.datos?.fecha_asamblea && c.datos.fecha_asamblea < hoy) && !(c.tipo === 'terminacion' && c.datos?.fecha_entrega && diasDesde(c.datos.fecha_entrega, hoy) > 60);
+const vigente = (c, hoy) => !c.cerrado_en && !ESTADOS_FIN.includes(c.estado) && !(c.tipo === 'asamblea' && ultimaFechaAsamblea(c) && ultimaFechaAsamblea(c) < hoy) && !(c.tipo === 'terminacion' && c.datos?.fecha_entrega && diasDesde(c.datos.fecha_entrega, hoy) > 60);
 const detectadoViejo = (g, hoy) => { if (g.tipo === 'pqr') return estadoPqrDet(g, hoy) !== 'Pendiente de responder'; if (g.tipo === 'asamblea' && fechaAsambleaDet(g)) return fechaAsambleaDet(g) < hoy;  const ult = (g.correos || []).reduce((m, x) => (x.fecha > m ? x.fecha : m), ''); return ult && diasDesde(ult, hoy) > 60; };
 /* La vista normal muestra lo vigente y también lo que pasó en los últimos 3 meses (nunca lo descartado). */
 const DIAS_ATRAS = 92;
@@ -121,7 +126,7 @@ async function pintarLista(ctx) {
   const hoy = hoyBogota();
   if (ui.sub === 'asamblea' && data) {
     // Una asamblea que ya pasó no puede quedar abierta: se marca realizada y cerrada.
-    const pasadas = data.filter((c) => !c.cerrado_en && !ESTADOS_FIN.includes(c.estado) && c.datos?.fecha_asamblea && c.datos.fecha_asamblea < hoy);
+    const pasadas = data.filter((c) => !c.cerrado_en && !ESTADOS_FIN.includes(c.estado) && ultimaFechaAsamblea(c) && ultimaFechaAsamblea(c) < hoy);
     if (pasadas.length) {
       const ahora = new Date().toISOString();
       const r = await supabase.from('agenda_casos').update({ estado: 'realizada', cerrado_en: ahora }).in('id', pasadas.map((c) => c.id));
@@ -129,16 +134,18 @@ async function pintarLista(ctx) {
     }
   }
   const buscar = coincide(ui.texto);
-  const todas = data || [];
+  let todas = data || [];
+  const { correos: todosCorreos } = await cargarCorreosEmpresa(supabase, empresaId);
+  todas = await conContexto(supabase, empresaId, todas, todosCorreos);
   const enVista = (c) => vigente(c, hoy) || casoReciente(c, hoy);
   const nFinal = todas.filter((c) => !enVista(c)).length;
-  const { correos: todosCorreos } = await cargarCorreosEmpresa(supabase, empresaId);
+  const yaEnCaso = new Set(todas.flatMap((c) => (c.correosExtra || []).map((x) => x.id))); // una asamblea registrada no se repite como «detectada»
   const hist = ui.ver === 'historial';
-  const detectadosTodos = agruparDetectados(todosCorreos, ui.sub, data || []).filter((g) => visibleDet(g) && (ui.ver === 'todos' || (hist ? detectadoViejo(g, hoy) : !detectadoViejo(g, hoy) || detectadoReciente(g, hoy))) && buscar(`${g.titulo} ${g.cod} ${g.contrato} ${dirInmueble(g.cod)}`));
+  const detectadosTodos = agruparDetectados(todosCorreos.filter((x) => !yaEnCaso.has(x.id)), ui.sub, data || []).filter((g) => visibleDet(g) && (ui.ver === 'todos' || (hist ? detectadoViejo(g, hoy) : !detectadoViejo(g, hoy) || detectadoReciente(g, hoy))) && buscar(`${g.titulo} ${g.cod} ${g.contrato} ${dirInmueble(g.cod)}`));
   const detectados = detectadosTodos.filter((g) => g.cod); // sin inmueble identificado -> bloque «Por clasificar»
   const porClasificar = detectadosTodos.filter((g) => !g.cod);
   const filas = [...todas.filter((c) => (ui.ver === 'todos' || (hist ? !vigente(c, hoy) : enVista(c))) && buscar(textoBuscable(c))), ...detectados.map((g) => comoCaso(g, hist || detectadoViejo(g, hoy)))];
-  const vencidos = filas.filter((c) => !c._det && !c.cerrado_en && c.fecha_limite && c.fecha_limite < hoy).length;
+  const vencidos = filas.filter((c) => !c._det && !c.cerrado_en && !ESTADOS_FIN.includes(c.estado) && (c.tipo === 'asamblea' ? ultimaFechaAsamblea(c) : c.fecha_limite) && (c.tipo === 'asamblea' ? ultimaFechaAsamblea(c) : c.fecha_limite) < hoy).length;
   el.innerHTML = `${cabecera(ctx, nCola)}
     <div class="v-filters" style="margin-top:14px;display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
       <label class="v-field">Ver<select id="caso-ver" class="v-input"><option value="vigentes" ${ui.ver === 'vigentes' ? 'selected' : ''}>Vigentes y últimos 3 meses</option><option value="todos" ${ui.ver === 'todos' ? 'selected' : ''}>Todos (con finalizados)</option><option value="historial" ${ui.ver === 'historial' ? 'selected' : ''}>Anteriores / informe mes a mes</option></select></label>
@@ -162,6 +169,52 @@ async function pintarLista(ctx) {
   inp.oninput = () => { clearTimeout(espera); espera = setTimeout(async () => { ui.texto = inp.value; await renderCasos(ctx); const n = ctx.el.querySelector('#caso-texto'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
   const vt = el.querySelector('#caso-ver-todos'); if (vt) vt.onclick = () => { ui.ver = 'todos'; renderCasos(ctx); };
   el.querySelectorAll('[data-caso-abrir], [data-det-abrir]').forEach((b) => { b.onclick = () => { ui.abierto = b.dataset.casoAbrir || b.dataset.detAbrir; renderCasos(ctx); }; });
+}
+
+/** Añade a cada caso lo que se sabe por fuera de su ficha: vencimiento del contrato y correos ya escritos (terminación) o del edificio (asamblea). No guarda nada. */
+async function conContexto(supabase, empresaId, casos, correos) {
+  if (!casos.length) return casos;
+  if (casos[0].tipo === 'mantenimiento') return casos.map((c) => ({ ...c, fechaReporte: fechaDeReporte(c, correos), fechaPista: fechaDeReporte(c, correos) ? '' : fechaPistaCorreos(c, correos) }));
+  if (casos[0].tipo === 'terminacion') {
+    const llenos = await completarVencimientos(supabase, empresaId, casos);
+    const contactos = await cargarContactos(supabase, empresaId, llenos.map((c) => c.datos?.n_inmueble));
+    return llenos.map((c) => ({ ...c, evidencia: evidenciaTerminacion(c, correos, contactos) }));
+  }
+  if (casos[0].tipo === 'asamblea') {
+    const inmuebles = listaInmuebles();
+    return casos.map((c) => { const info = correosDeAsamblea(c, correos, inmuebles); return { ...c, correosExtra: info.correos, asm: { ...evidenciaAsamblea(info.correos), inmuebles: info.inmuebles } }; });
+  }
+  return casos;
+}
+
+/** El caso abierto, con su contexto: trae solo los correos del tema. */
+async function conContextoDeUno(ctx, c) {
+  if (c.tipo === 'mantenimiento') {
+    const ids = Array.isArray(c.datos?.correos_origen) ? c.datos.correos_origen : [];
+    const { data } = ids.length ? await ctx.supabase.from('agenda_inmueble_correos').select('id,fecha').in('id', ids) : { data: [] };
+    const fechaReporte = fechaDeReporte(c, data || []);
+    let fechaPista = '';
+    if (!fechaReporte && !c.datos?.fecha_reporte && c.datos?.n_inmueble) {
+      const { data: hermanos } = await ctx.supabase.from('agenda_inmueble_correos').select('id,fecha,categoria,inmueble_cod').eq('empresa_id', ctx.empresaId).eq('estado', 'activo').eq('categoria', 'REPARACION').eq('inmueble_cod', String(c.datos.n_inmueble));
+      fechaPista = fechaPistaCorreos(c, hermanos || []);
+    }
+    return { ...c, fechaReporte, fechaPista, datos: { ...c.datos, fecha_reporte: c.datos?.fecha_reporte || fechaReporte, ...(fechaPista ? { ultimo_correo_reparacion: fechaPista } : {}) } };
+  }
+  if (!['terminacion', 'asamblea'].includes(c.tipo)) return c;
+  const temas = c.tipo === 'terminacion' ? ['TERMINACION', 'ENTREGA'] : ['ASAMBLEA'];
+  const cod = String(c.datos?.n_inmueble || '');
+  const { data } = await traerTodo(() => { const q = ctx.supabase.from('agenda_inmueble_correos').select('*').eq('empresa_id', ctx.empresaId).eq('estado', 'activo').in('categoria', temas); return (c.tipo === 'terminacion' ? q.eq('inmueble_cod', cod) : q).order('fecha', { ascending: true }).order('id'); });
+  return (await conContexto(ctx.supabase, ctx.empresaId, [c], data || []))[0];
+}
+
+/** «Quién debe actuar» en una asamblea: manda la fecha de citación. */
+function balonAsamblea(base, c, hoy) {
+  const prox = proximaCitacion(c, hoy);
+  if (!prox || prox.fecha < hoy) return base;
+  const cuando = `${prox.n === 2 ? '2.ª convocatoria' : 'Citación'}: ${textoCita(prox)}${prox.fecha === hoy ? ' (HOY)' : ''}.`;
+  if (c.cerrado_en || c.estado === 'realizada') return { quien: 'nosotros', titulo: 'Revise: figura cerrado y aún hay convocatoria', resumen: cuando };
+  const salio = c.asm?.enviado ? ` Según los correos, ya salió un correo nuestro el ${String(c.asm.enviado.fecha).slice(0, 10).split('-').reverse().join('/')}.` : '';
+  return { ...(base || { quien: 'nosotros', titulo: 'Pendiente de nuestra parte' }), resumen: `${cuando} ${base?.resumen || ''}${salio}` };
 }
 
 /** Informe mes a mes de lo ya pasado o finalizado: cuántos casos hubo y cuántos quedaron cerrados. */
@@ -289,7 +342,7 @@ function enlazarNuevo(ctx) {
 }
 
 /* --------------------------------- Detalle --------------------------------- */
-const ROTULOS_DATOS = { ciudad: 'Ciudad', n_inmueble: 'N° de inmueble', fecha_aviso: 'Fecha del aviso', fecha_entrega: 'Fecha de entrega', fecha_vencimiento: 'Vencimiento del contrato', arrendatario: 'Arrendatario', propietario: 'Propietario', solicitante: 'Quién avisó', estado_solicitud: 'Qué dijo', proceso_sedi: 'Proceso en Sedi', estado_sedi: 'Estado en Sedi', cotizacion: 'Cotización', paga: 'Quién paga', inicio_obra: 'Inicio de obra', fin_obra: 'Fin de obra', informe_a: 'Informe enviado a', tipo_asamblea: 'Tipo de asamblea', fecha_asamblea: 'Fecha de la asamblea', hora: 'Hora', modalidad: 'Modalidad', propietario_avisado: 'Propietario avisado', poder: 'Poder', nota: 'Nota' };
+const ROTULOS_DATOS = { ciudad: 'Ciudad', n_inmueble: 'N° de inmueble', fecha_aviso: 'Fecha del aviso', fecha_entrega: 'Fecha de entrega', fecha_vencimiento: 'Vencimiento del contrato', arrendatario: 'Arrendatario', propietario: 'Propietario', solicitante: 'Quién avisó', estado_solicitud: 'Qué dijo', proceso_sedi: 'Proceso en Sedi', estado_sedi: 'Estado en Sedi', cotizacion: 'Cotización', paga: 'Quién paga', inicio_obra: 'Inicio de obra', fin_obra: 'Fin de obra', fecha_reporte: 'Fecha del reporte', ultimo_correo_reparacion: 'Último correo de reparación del inmueble', corresponde_a: 'A quién corresponde', clasif_motivo: 'Motivo', urgencia: 'Urgencia', seguro_avisado: 'Se avisó al seguro', arreglo_propio: 'Arreglo propio', proveedor_enviado: 'Proveedor enviado', clasif_confirmada: 'Clasificación confirmada', informe_a: 'Informe enviado a', tipo_asamblea: 'Tipo de asamblea', fecha_asamblea: 'Fecha de la asamblea', hora: 'Hora', modalidad: 'Modalidad', propietario_avisado: 'Propietario avisado', poder: 'Poder', nota: 'Nota' };
 const esFecha = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v));
 function fichaCaso(c, d, escape) {
   const val = (v) => (v === '' || v == null ? '' : esFecha(v) ? escape(fechaCorta(v)) : escape(String(v)));
@@ -303,7 +356,7 @@ function fichaCaso(c, d, escape) {
     ['Arrendatario', val(d.arrendatario)], ['Propietario', val(d.propietario)],
     ['Fecha del aviso', val(d.fecha_aviso)], ['Fecha de entrega', val(d.fecha_entrega)], ['Vencimiento del contrato', val(d.fecha_vencimiento)],
     ...(clas ? [['Clasificación', `<strong style="color:${clas.color}">${escape(clas.texto)}</strong>`]] : []),
-    ...Object.entries(d).filter(([k, v]) => !vistas.has(k) && v !== '' && v != null).map(([k, v]) => [ROTULOS_DATOS[k] || k.replace(/_/g, ' '), val(v)]),
+    ...Object.entries(d).filter(([k, v]) => !vistas.has(k) && v !== '' && v != null && v !== false && v !== 'no' && v !== 'normal' && k !== 'poliza_hogar').map(([k, v]) => [ROTULOS_DATOS[k] || k.replace(/_/g, ' '), val(v)]),
     ['Prioridad', `<strong style="color:${COLOR_PRIORIDAD[c.prioridad]}">${escape(PRIORIDAD[c.prioridad] || '')}</strong>`],
     ['Límite', c.fecha_limite ? val(c.fecha_limite) : ''],
     ['Sedi', insigniaSedi(c, escape)],
@@ -336,14 +389,22 @@ async function pintarDetalle(ctx) {
   const abierto = !c.cerrado_en;
   const d = c.datos || {};
   const hoy = hoyBogota();
+  const cv = await conContextoDeUno(ctx, c); // lo que se muestra; `d` es lo que está guardado
+  const clas = clasificarTerminacion(cv.datos || {});
+  const balon = c.tipo === 'asamblea' ? balonAsamblea(balonCaso(c), cv, hoy) : balonConEvidencia(balonCaso(c), cv, cv.evidencia);
+  const plazo = c.tipo === 'asamblea' ? ultimaFechaAsamblea(c) || c.fecha_limite || '' : c.fecha_limite || '';
+  const conCita = c.tipo === 'asamblea' ? proximaCitacion(c, hoy) : null;
   const actas = c.tipo === 'terminacion' ? await cargarActas(supabase, c.id) : [];
   el.innerHTML = `${cabecera(ctx, nCola)}
     <div style="position:sticky;top:0;z-index:20;background:var(--v-bg,#F5F7FA);padding:8px 0;margin-top:4px"><button type="button" class="v-btn v-primary" id="caso-volver">← Volver a ${escape((TIPOS[c.tipo] || 'la lista').toLowerCase())}</button></div>
-    ${htmlBalon(balonCaso(c), escape, { recordatorio: d.recordatorio || '', plazo: c.fecha_limite || '', hoy })}
-    ${c.tipo === 'mantenimiento' ? htmlQueSigue(c, escape) : ''}
-    ${fichaCaso(c, d, escape)}
+    ${c.tipo === 'asamblea' ? htmlCitacion(c, escape, hoy) : ''}
+    ${htmlBalon(balon, escape, { recordatorio: d.recordatorio || '', plazo, hoy })}
+    ${c.tipo === 'mantenimiento' ? htmlAlertaPoliza(d, escape) + htmlQueSigue(c, escape) : ''}
+    ${c.tipo === 'terminacion' ? htmlEvidencia(cv.evidencia, escape) : ''}
+    ${c.tipo === 'asamblea' ? htmlCorreosAsamblea({ correos: cv.correosExtra || [], inmuebles: cv.asm?.inmuebles || [] }, escape, (n) => `N° ${n} ${dirInmueble(n)}`) : ''}
+    ${fichaCaso(conCita ? { ...cv, titulo: `${c.titulo} — ${textoCita(conCita)}` } : cv, cv.datos || {}, escape)}
     <div id="caso-procedencia"></div>
-    ${c.tipo === 'terminacion' ? htmlPanelActa(c, d, actas, clasificarTerminacion(d).clave, escape) : ''}
+    ${c.tipo === 'terminacion' ? htmlPanelActa(c, d, actas, clas.clave, escape) : ''}
     <div class="v-card" style="margin-top:10px;padding:16px;border:1px solid var(--v-line);border-radius:12px">
       ${c.descripcion ? `<p style="margin:0 0 8px">${escape(c.descripcion)}</p>` : ''}
       ${c.drive_carpeta_url ? `<p style="margin-top:10px"><a href="${escape(c.drive_carpeta_url)}" target="_blank" rel="noopener noreferrer">${icon('folder-open')} Abrir carpeta de Drive</a></p>` : ''}
@@ -351,11 +412,12 @@ async function pintarDetalle(ctx) {
         <label class="v-field">Estado<select id="caso-estado" class="v-input">${Object.entries(ESTADOS[c.tipo]).map(([k, t]) => `<option value="${k}" ${c.estado === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <button type="button" class="v-btn v-primary" id="caso-guardar-estado">Guardar</button></div>
         ${['mantenimiento', 'pqr'].includes(c.tipo) ? `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:10px"><span class="v-muted" style="font-size:13px">¿Quedó en el lugar equivocado? Una reparación locativa no es una PQR.</span><button type="button" class="v-btn" id="caso-mover">Mover a ${c.tipo === 'pqr' ? 'Reparaciones locativas' : 'PQRs'}</button></div>` : ''}
-        ${c.tipo === 'mantenimiento' ? htmlClasificacion(d, escape) : ''}
+        ${c.tipo === 'mantenimiento' ? htmlClasificacion(d, escape, cv.fechaReporte) : ''}
         ${c.tipo === 'terminacion' ? `<details style="margin-top:12px"><summary style="cursor:pointer;font-weight:700">Cierre manual (solo si no hay acta para subir)</summary><div id="caso-cierre" style="margin-top:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px">
-          ${htmlCierre(d, clasificarTerminacion(d), escape)}</div></details>` : ''}` : `<p class="v-note">Caso cerrado el ${escape(String(c.cerrado_en).slice(0, 10))}.</p>`}
+          ${htmlCierre(d, clas, escape)}</div></details>` : ''}` : `<p class="v-note">Caso cerrado el ${escape(String(c.cerrado_en).slice(0, 10))}.</p>`}
       <div id="caso-error" class="v-error" role="alert" hidden></div>
     </div>
+    ${c.tipo === 'mantenimiento' ? htmlCerrarReparacion(c) : ''}
     <div id="caso-linea"></div>
     ${['terminacion', 'mantenimiento', 'pqr'].includes(c.tipo) ? `<details class="v-card" open style="margin-top:12px;border:1px solid var(--v-line);border-radius:12px;padding:12px 16px"><summary style="cursor:pointer;font-weight:700;font-size:16px">✉ Responder desde la plataforma${c.tipo === 'terminacion' ? ' (cartas listas y respuesta con IA)' : ' (la IA redacta el borrador)'}</summary><p class="v-muted" style="margin:8px 0 0">Los correos que ya se enviaron o recibieron por solicitudes@, info@ o contabilidad@ están arriba, en la línea del tiempo. Esto es para contestar desde aquí: usted corrige el texto y lo envía.</p><div id="caso-comunicaciones"></div></details>` : ''}
     <div class="v-card" style="margin-top:12px;padding:16px;border:1px solid var(--v-line);border-radius:12px">
@@ -370,22 +432,24 @@ async function pintarDetalle(ctx) {
         <button class="v-btn v-primary" type="submit">Agregar</button></form>
     </div>`;
   enlazarCabecera(ctx);
-  cargarProcedenciaCaso(ctx.supabase, c).then((p) => { const h = el.querySelector('#caso-procedencia'); if (h) h.innerHTML = htmlProcedencia(p.correos, p.filas, escape); }).catch(() => {});
+  cargarProcedenciaCaso(ctx.supabase, cv).then((p) => { const h = el.querySelector('#caso-procedencia'); if (h) h.innerHTML = htmlProcedencia(p.correos, p.filas, escape); }).catch(() => {});
   if (c.tipo === 'terminacion') enlazarPanelActa(el, ctx, c, d, (m) => { ui.mensaje = m; renderCasos(ctx); });
   const pintarLinea = async () => {
     if (ltSt.caso !== c.id) Object.assign(ltSt, { caso: c.id, filtro: 'todo', pruebas: false, busca: '', abierto: null });
-    montarLineaTiempo(el.querySelector('#caso-linea'), await cargarEventos(ctx.supabase, c, ESTADOS[c.tipo]), ltSt, escape);
+    montarLineaTiempo(el.querySelector('#caso-linea'), await cargarEventos(ctx.supabase, cv, ESTADOS[c.tipo]), ltSt, escape);
   };
   await pintarLinea();
   if (['terminacion', 'mantenimiento', 'pqr'].includes(c.tipo)) {
     if (comSt.caso !== c.id) comSt = { caso: c.id, st: nuevoEstado() };
-    const mostrar = async () => { const filas = await cargarComunicaciones(ctx.supabase, c.id); montarPanel(el.querySelector('#caso-comunicaciones'), ctx, c, filas, comSt.st, mostrar); await pintarLinea(); };
+    const mostrar = async () => { const filas = await cargarComunicaciones(ctx.supabase, c.id); montarPanel(el.querySelector('#caso-comunicaciones'), { ...ctx, recargarCaso: () => renderCasos(ctx) }, cv, filas, comSt.st, mostrar); await pintarLinea(); };
     await mostrar();
   }
+  if (c.tipo === 'asamblea') enlazarCitacion(el, ctx, c, () => renderCasos(ctx));
   const $ = (i) => el.querySelector('#' + i);
   const mostrarError = (m) => { const e = $('caso-error'); e.hidden = false; e.textContent = m; };
   $('caso-volver').onclick = () => { ui.abierto = null; renderCasos(ctx); };
   enlazarBalon(el, async (v) => { const { error: e } = await ctx.supabase.from('agenda_casos').update({ fecha_limite: v.plazo || null, datos: { ...d, recordatorio: v.recordatorio || '' } }).eq('id', c.id); return e ? e.message : null; }, () => renderCasos(ctx));
+  if (c.tipo === 'mantenimiento') enlazarCerrarReparacion(el, ctx, c, (m) => { ui.mensaje = m; renderCasos(ctx); }, mostrarError);
   const mover = el.querySelector('#caso-mover');
   if (mover) mover.onclick = async () => {
     const nuevo = c.tipo === 'pqr' ? 'mantenimiento' : 'pqr';
@@ -440,7 +504,7 @@ async function pintarCola(ctx) {
   el.innerHTML = `${cabecera(ctx, filas.length + nCor)}
     <p class="v-note" style="margin-top:12px">Sedi no tiene API para escribir. Lo que se haga aquí queda en esta lista y se pasa a Sedi desde Claude con la sesión de Sedi abierta. Usted recibe un aviso por correo cuando hay pendientes, y el número rojo de la pestaña muestra cuántos hay. También se puede marcar a mano.</p>
     ${error ? `<div class="v-error" role="alert">${escape(error.message)}</div>` : ''}
-    ${filas.length === 0 ? '<div class="v-empty" style="margin-top:16px"><h3>Todo está al día con Sedi</h3></div>'
+    ${filas.length === 0 ? '<div class="v-empty" style="margin-top:16px"><h3>No hay cambios de casos por pasar a Sedi</h3><p style="margin-top:8px">Los asuntos que llegaron por correo están abajo.</p></div>'
       : `<div style="display:grid;gap:10px;margin-top:14px">${filas.map((f) => { const k = f.agenda_casos || {}; return `<div class="v-card" style="padding:12px 14px;border:1px solid var(--v-line);border-radius:10px">
         <strong>${escape(ACCION[f.accion] || f.accion)}</strong> · ${escape(k.titulo || '')}
         <div class="v-muted" style="font-size:13px">${[TIPOS[k.tipo], ubicacionCaso(k), k.contrato_ref].filter(Boolean).map(escape).join(' · ')}</div>

@@ -243,9 +243,10 @@ function importarCitasAAgenda() {
   }
   // También se reconocen las que ya entraron por el importador .ics de la plataforma (mismo identificador con «ics:»).
   const yaEsta = id => existentes[id] || existentes['ics:' + id];
-  const nuevas = [], visto = {}, enCalendar = {}; let fallos = 0;
+  const nuevas = [], visto = {}, enCalendar = {}, fallidas = []; let fallos = 0;
   CALENDARIOS.forEach(cal => {
     CalendarApp.getCalendarById(cal.id).getEvents(v.desde, v.hasta).forEach(ev => {
+      if (ev.getTag && ev.getTag('agendaCitaId')) return; // la escribió el puente: ya está en la plataforma
       const pb = parsearDescripcion_(ev.getDescription());
       if (!pb.email && !pb.telefono && !pb.inmueble) return;
       const id = ev.getId(), cita = citaDeEvento_(ev, cal, pb, mapa, cfg.empresaId);
@@ -263,7 +264,7 @@ function importarCitasAAgenda() {
     catch (e) { lote.forEach(c => { try { rest_(cfg, 'post', 'agenda_citas', [c], { Prefer: 'return=minimal' }); } catch (e2) { fallos++; Logger.log('FALLÓ ' + c.evento_calendar_id + ' ' + c.fecha + ': ' + e2.message); } }); }
   }
   // Las de hoy en adelante van una por una: si chocan con otra, se registra en el log y se sigue.
-  futuras.forEach(c => { try { rest_(cfg, 'post', 'agenda_citas', [c], { Prefer: 'return=minimal' }); } catch (e) { fallos++; Logger.log('FALLÓ ' + c.evento_calendar_id + ' ' + c.fecha + ': ' + e.message); } });
+  futuras.forEach(c => { try { rest_(cfg, 'post', 'agenda_citas', [c], { Prefer: 'return=minimal' }); } catch (e) { fallos++; fallidas.push(c.fecha + ' ' + c.hora_inicio.slice(0, 5) + ' · ' + c.cliente_nombre); Logger.log('FALLÓ ' + c.evento_calendar_id + ' ' + c.fecha + ': ' + e.message); } });
   // Solo se tocan citas que este script importó, de hoy en adelante y dentro de la ventana leída: nada creado en la
   // plataforma, nada del pasado y nada que quede fuera de lo que se miró en Calendar.
   const hasta = Utilities.formatDate(v.hasta, TZ_IMP, 'yyyy-MM-dd');
@@ -285,4 +286,5 @@ function importarCitasAAgenda() {
     } catch (e) { fallos++; Logger.log('FALLÓ al actualizar ' + id + ' ' + c.fecha + ': ' + e.message); }
   });
   Logger.log('Listo. Nuevas: ' + nuevas.length + ' (pasadas ' + pasadas.length + ', futuras ' + futuras.length + ') · fallos: ' + fallos + ' · movidas: ' + movidas + ' · canceladas: ' + canceladas);
+  return { fallidas: fallidas };
 }

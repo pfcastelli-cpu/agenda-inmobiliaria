@@ -19,24 +19,24 @@ const llenar = (t, d) => String(t).replace(/\{(\w+)\}/g, (_, k) => (k.startsWith
 /** Plantillas. Cada sección tiene un texto sugerido (editable). `opcional` = casilla que la persona puede apagar. */
 export const PLANTILLAS = {
   entrega_a_tiempo: {
-    boton: 'Carta: entrega a tiempo',
+    boton: 'Carta al arrendatario: entrega a tiempo',
     ayuda: 'Para cuando el arrendatario avisó con 3 meses o más. Confirma la entrega y le ofrece, sin obligar, un acuerdo para salir antes si se arrienda.',
     destinatario: 'arrendatario',
-    asunto: 'Gracias por avisarnos: así podemos ayudarle con calma · {inmueble}',
+    asunto: 'Su entrega del {fechaEntrega}: aviso recibido y pasos a seguir · {inmueble}',
     secciones: [
       { id: 'intro', titulo: 'Recibimos su aviso', texto: 'Gracias por avisarnos el {fechaAviso} que entregará {inmueble} el {fechaEntrega}. Su aviso llegó con tiempo y nos permite organizar todo con calma.' },
-      { id: 'confirmacion', titulo: 'Qué confirmamos', texto: 'Según la información que tenemos, su aviso se recibió dentro del plazo de la Ley 820 de 2003 y del contrato. La entrega se hará el {fechaEntrega}, con acta e inventario, y una persona de nuestro equipo le acompañará en el proceso. Si usted prefiere esperar hasta esa fecha y entregar entonces, todo queda en orden así.' },
+      { id: 'confirmacion', titulo: 'Qué confirmamos', texto: 'Según la información que tenemos, su aviso se recibió dentro del plazo de la Ley 820 de 2003 y del contrato. La entrega se hará el {fechaEntrega}, con acta e inventario, y una persona de nuestro equipo le acompañará en el proceso. Si usted prefiere esperar hasta esa fecha y entregar entonces, todo queda en orden así.', textoAcuerdo: 'Según la información que tenemos, su aviso se recibió dentro del plazo de la Ley 820 de 2003 y del contrato. La fecha de entrega que nos indica, {fechaEntrega}, no coincide con el vencimiento del contrato ({fechaVencimiento}); por eso requiere un acuerdo aprobado por el propietario. Mientras no se firme, el contrato sigue su curso.' },
       { id: 'propuesta', titulo: 'Otra opción: salir antes si se arrienda', opcional: true, texto: 'Si le sirve, hay otra opción. Con la autorización del propietario, podemos buscar un nuevo arrendatario. Si el inmueble se arrienda antes del {fechaEntrega}, podríamos acordar con usted, por escrito, una terminación anticipada: usted entregaría unas {plazoSemanas} semanas después de que se firme el nuevo contrato. Ese tiempo es para que se mude con calma y busque su nuevo lugar, y para que nosotros preparemos la entrega al nuevo inquilino. Se cerrarían los cánones, los servicios y el acta de entrega. Es una opción, no una obligación: puede aceptarla o seguir con la fecha del {fechaEntrega}.' },
       { id: 'visitas', titulo: 'Visitas al inmueble', opcional: true, texto: 'Si avanzamos con esa opción, para mostrar el inmueble usted elige los días y horarios y le avisamos con anticipación. No se hace ninguna visita sin su autorización.' },
       { id: 'aval', titulo: 'Aprobación del propietario', texto: 'Todo acuerdo de terminación anticipada necesita la aprobación del propietario y un documento firmado por las partes. Hasta entonces no hay ningún compromiso y el contrato sigue vigente. Ya estamos consultando al propietario y le contaremos su respuesta.' },
-      { id: 'cierre', titulo: 'Cómo continuar', texto: 'Para seguir, basta con que responda este correo diciéndonos qué prefiere: (1) explorar el acuerdo anticipado, o (2) esperar hasta el {fechaEntrega}. Si necesita hablarlo, con gusto lo llamamos.' },
+      { id: 'cierre', titulo: 'Cómo continuar', texto: 'Para seguir, basta con que responda este correo diciéndonos qué prefiere: (1) explorar el acuerdo anticipado, o (2) esperar hasta el {fechaEntrega}. Si necesita hablarlo, con gusto lo llamamos.', textoAcuerdo: 'Para seguir, basta con que responda este correo diciéndonos qué prefiere: (1) explorar el acuerdo anticipado, o (2) continuar hasta el vencimiento, el {fechaVencimiento}. Si necesita hablarlo, con gusto lo llamamos.' },
     ],
   },
   renovado_820: {
-    boton: 'Carta: contrato prorrogado',
+    boton: 'Carta al arrendatario: contrato prorrogado',
     ayuda: 'Para cuando el aviso llegó con menos de 3 meses. Explica la prórroga (Ley 820 de 2003) sin tono de sanción y ofrece, sin obligar, un acuerdo para salir antes si se arrienda.',
     destinatario: 'arrendatario',
-    asunto: 'Gracias por escribirnos, queremos ayudarle · {inmueble}',
+    asunto: 'Respuesta a su aviso del {fechaAviso} sobre el contrato · {inmueble}',
     secciones: [
       { id: 'intro', titulo: 'Recibimos su comunicación', texto: 'Gracias por escribirnos el {fechaAviso}. Entendemos que no desea continuar con {inmueble}, cuyo contrato vence el {fechaVencimiento}, y queremos ayudarle a resolverlo de la mejor manera.' },
       { id: 'confirmacion', titulo: 'Qué dice la ley', texto: 'Para que tenga claridad desde el principio: según la información que tenemos, su comunicación llegó con menos de tres (3) meses de anticipación al vencimiento, que es el preaviso previsto en la Ley 820 de 2003. Por eso el contrato se entiende prorrogado por un término igual al inicialmente pactado. Se lo contamos con claridad para que decida con información. Si desea terminarlo antes, la ley prevé una alternativa con preaviso e indemnización, que con gusto le explicamos.' },
@@ -55,12 +55,12 @@ export const PLANTILLAS = {
     secciones: [],
   },
   aviso_propietario: {
-    boton: 'Aviso al propietario',
+    boton: 'Carta al propietario: pedir autorización',
     ayuda: 'Carta amable al propietario: le pide autorizar que promocionemos el inmueble desde ahora para que no quede sin ingreso. Redactada con tono cercano (mercadeo); la decisión sobre cualquier indemnización es del propietario. No incluye datos del arrendatario.',
     destinatario: 'propietario',
-    asunto: 'Una idea para cuidar el ingreso de su inmueble',
+    asunto: 'Su arrendatario no continuará: ¿nos autoriza a buscar uno nuevo? · {inmueble}',
     secciones: [
-      { id: 'intro', titulo: 'Una noticia sobre su inmueble', texto: 'Queremos contarle algo sobre {inmueble}. Su arrendatario nos avisó que no continuará y que entregaría el inmueble cerca del vencimiento del contrato, el {fechaVencimiento}. Le escribimos con calma y a tiempo, porque hay una forma de cuidar que su inmueble siga generando ingreso.' },
+      { id: 'intro', titulo: 'Una noticia sobre su inmueble', texto: 'Queremos contarle algo sobre {inmueble}. Su arrendatario nos avisó el {fechaAviso} que no desea continuar. El contrato vence el {fechaVencimiento}. Le escribimos con calma y a tiempo, porque hay una forma de cuidar que su inmueble siga generando ingreso.' },
       { id: 'idea', titulo: 'Lo que le proponemos', texto: 'Le pedimos su autorización para empezar a promocionar {inmueble} desde ahora. Así podemos recibir a un nuevo inquilino sin que el inmueble pase tiempo vacío ni sin ingreso. Es un paso tranquilo: usted decide y nosotros nos encargamos de moverlo con cuidado.' },
       { id: 'como', titulo: 'Cómo funcionaría', texto: 'Si aparece un nuevo arrendatario, podemos proponerle al inquilino actual, de forma amable y voluntaria, acordar con calma una salida antes del vencimiento. Tendría un plazo prudencial de unas {plazoSemanas} semanas desde que se firme el nuevo contrato, para coordinar su salida y la entrada del nuevo. Cerraríamos con orden el canon proporcional, los servicios y el acta de entrega. Todo depende de su aprobación y de un documento firmado. Si el inquilino prefiere esperar al vencimiento, se respeta.' },
       { id: 'decision', titulo: 'Su decisión', opcional: true, texto: 'Una aclaración honesta: la decisión sobre cualquier indemnización, o sobre renunciar a ella, es suya. Nosotros no ofrecemos ni renunciamos a nada en su nombre.' },
@@ -87,7 +87,7 @@ export function borrador(clave, datos = {}) {
   const p = PLANTILLAS[clave]; if (!p) throw new Error('Plantilla desconocida');
   const d = { plazoSemanas: PLAZO_SEMANAS, ...datos };
   d.situacion = llenar(datos.situacion || SITUACION[datos.clasificacion] || SITUACION.incompleta, d);
-  return { clave, destinatario: p.destinatario, asunto: llenar(p.asunto, d), secciones: p.secciones.map((s) => ({ ...s, activa: true, texto: llenar(s.texto, d) })) };
+  return { clave, destinatario: p.destinatario, asunto: llenar(p.asunto, d), secciones: p.secciones.map(({ textoAcuerdo, ...s }) => ({ ...s, activa: true, texto: llenar(datos.clasificacion === 'acuerdo' && textoAcuerdo ? textoAcuerdo : s.texto, d) })) };
 }
 
 /** Carta con membrete de la empresa. c: salida de borrador (editada). d: {ciudad, fechaCarta, saludo, inmueble, resumen, enlaces:{acepta,rechaza,hablar}, remitente, contacto}. */

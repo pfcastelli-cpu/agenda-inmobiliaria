@@ -3,6 +3,7 @@
 import { resumenBusqueda } from '../../supabase/functions/_shared/busqueda.ts';
 import { PORTALES, ESTADOS, POR_RESOLVER, CON_OPCIONES, sinTildes, urlSegura, telefonoWa, agruparErrores, consejoAnuncio, ANUNCIO, urlAnuncio, sugerirInmuebles, pistasDelLead, resumenPistas, ciudadDelLead, saludoLead, enlaceWhatsapp } from './leads-datos.js';
 import { abrirPlantillaLead } from './leads-whatsapp.js';
+import { citasPorContacto, citaDelLead, puedeInvitar, enlaceAgendar, marcasInvitacion, abrirInvitacion } from './leads-invitacion.js';
 
 const filtros = { pestana: 'leads', dias: '30', portal: '', ciudad: '', estado: '', atencion: 'pendientes', texto: '' };
 const PAGINA = 50;
@@ -67,6 +68,7 @@ export async function renderLeads(ctx) {
     return;
   }
   const porNumero = new Map(inmuebles.map((i) => [i.numero_inmueble, i]));
+  const agendaron = await citasPorContacto(supabase, empresaId, desde);
   const gestionActiva = !leads.length || 'atendido_en' in leads[0];
   let visibles = PAGINA;
   const esCelular = window.matchMedia?.('(pointer: coarse)').matches;
@@ -128,13 +130,15 @@ export async function renderLeads(ctx) {
       <p class="v-muted">${escape([l.telefono, l.email].filter(Boolean).join(' · ') || 'Sin datos de contacto')}</p>
       ${l.mensaje ? `<details><summary>Mensaje</summary><p>${escape(l.mensaje)}</p></details>` : ''}
       ${l.motivo && l.estado !== 'nuevo' ? `<p class="ld-motivo">${escape(l.motivo)}</p>` : ''}
+      ${marcasInvitacion(l, citaDelLead(agendaron, l), escape)}
       ${l.opciones_enviadas_en ? `<p class="v-muted">Se le enviaron opciones (${escape((l.opciones_inmuebles || []).join(', '))}) el ${escape(cuando(l.opciones_enviadas_en))}.</p>` : ''}
       ${buscan.get(String(l.email || '').trim().toLowerCase()) ? `<p class="ld-motivo"><strong>Dejó su búsqueda y autorizó avisos:</strong> ${escape(buscan.get(String(l.email).trim().toLowerCase()))}</p>` : ''}
       <div class="ld-acciones">
-        ${wa57 ? `<a class="v-btn" target="_blank" rel="noopener" href="${escape(enlaceWhatsapp(l.telefono, saludoLead(l), esCelular))}">${icon('message-circle')}${esCelular ? 'WhatsApp' : 'WhatsApp Web'}</a>` : ''}
+        ${wa57 ? `<a class="v-btn" target="_blank" rel="noopener" href="${escape(enlaceWhatsapp(l.telefono, saludoLead(l, enlaceAgendar(window.location.origin, inm)), esCelular))}">${icon('message-circle')}${esCelular ? 'WhatsApp' : 'WhatsApp Web'}</a>` : ''}
         ${wa57 ? `<button type="button" class="v-btn" data-plantilla>${icon('send')}Escribir desde el sistema</button>` : ''}
         ${l.telefono ? `<a class="v-btn" href="tel:${escape(String(l.telefono).replace(/[^\d+]/g, ''))}">${icon('phone')}Llamar</a>` : ''}
         ${l.email ? `<a class="v-btn" href="mailto:${encodeURIComponent(l.email).replace('%40', '@')}">${icon('mail')}Correo</a>` : ''}
+        ${gestionActiva && puedeInvitar(l, inm) ? `<button type="button" class="v-btn v-primary" data-invitar>${icon('send')}Enviar correo para agendar</button>` : ''}
         ${url ? `<a class="v-btn" target="_blank" rel="noopener noreferrer" href="${escape(url)}">${icon('external-link')}Ver anuncio</a>` : ''}
         ${gestionActiva ? `<button type="button" class="v-btn" data-atender>${l.atendido_en ? 'Volver a pendiente' : 'Marcar atendido'}</button>` : ''}
         ${gestionActiva && POR_RESOLVER.includes(l.estado) ? '<button type="button" class="v-btn" data-asignar>Asignar inmueble</button>' : ''}
@@ -323,6 +327,7 @@ export async function renderLeads(ctx) {
       if (error) { aviso(error.message); b.disabled = false; return; }
       l.atendido_en = l.atendido_en ? null : new Date().toISOString(); pintar();
     } else if (b.hasAttribute('data-plantilla')) await abrirPlantillaLead({ dialogo, supabase, empresaId, escape, lead: l, aviso });
+    else if (b.hasAttribute('data-invitar')) await abrirInvitacion({ dialogo, supabase, escape, lead: l, aviso, alEnviar: pintar });
     else if (b.hasAttribute('data-asignar')) abrirAsignar(l);
     else if (b.hasAttribute('data-opciones')) abrirOpciones(l);
   });

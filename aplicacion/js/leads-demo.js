@@ -2,6 +2,7 @@
 import { createIcons, icons } from 'lucide';
 import { renderLeads } from './leads.js';
 import { correoAlternativas } from '../../supabase/functions/_shared/lead-opciones-correo.ts';
+import { correoLead } from '../../supabase/functions/_shared/lead-correo.ts';
 import { marcaCorreo } from '../../supabase/functions/_shared/marca-correo.ts';
 
 const hace = (h) => new Date(Date.now() - h * 3600000).toISOString();
@@ -57,6 +58,11 @@ const supabase = {
     }
     if (f === 'lead-whatsapp') return { data: { ok: true }, error: null };
     const l = leads.find((x) => x.id === body.lead_id);
+    if (body.invitar) {
+      const i = inmuebles.find((x) => x.numero_inmueble === l.numero_inmueble);
+      const correo = correoLead({ config, marca: marcaCorreo(config), nombre: l.nombre, inmueble: { ...i, numero: i.numero_inmueble } });
+      return { data: { ok: true, ...correo, destinatario: 'pruebas@example.com', modo_pruebas: true }, error: null };
+    }
     const opciones = body.numeros.map((n) => inmuebles.find((x) => x.numero_inmueble === n)).map((i) => ({ ...i, numero: i.numero_inmueble }));
     const c = correoAlternativas({ config, marca: marcaCorreo(config), nombre: l.nombre, opciones, numeroPedido: l.estado === 'no_disponible' ? l.numero_inmueble : null });
     if (body.enviar) Object.assign(l, { opciones_enviadas_en: hace(0), opciones_inmuebles: body.numeros, atendido_en: hace(0) });

@@ -214,7 +214,7 @@ function prepararCorreo_(buzon, m, indice, direcciones, usaIA) {
   const cuerpo = limpiarCuerpo_(textoDe_(completo.payload));
   const textoTotal = asunto + '\n' + cuerpo;
   const correos = correosEn_(de + ' ' + para + ' ' + cab_(m, 'Cc') + ' ' + cuerpo);
-  const hallado = unirAInmueble_(indice, direcciones, correos, textoTotal);
+  const hallado = unirAInmueble_(indice, direcciones, correosDeClientes_(correos), textoTotal, asunto);
   const categoriaReglas = clasificarTexto_(textoTotal);
   const soloConInmueble = ARCH.SOLO_SI_HAY_INMUEBLE.indexOf(buzon) > -1;
   const critico = categoriaReglas === 'TERMINACION' || categoriaReglas === 'ENTREGA';   // red de seguridad: nunca se pierde una terminación o entrega
@@ -276,7 +276,9 @@ function guardarCorreo_(buzon, p, ia, indice, direcciones, resumen, tocados) {
 }
 
 /** Une el correo a un inmueble y contrato: correo del arrendatario, número de contrato o dirección completa del inmueble. */
-function unirAInmueble_(indice, direcciones, correos, texto) {
+function unirAInmueble_(indice, direcciones, correos, texto, asunto) {
+  const porNombre = porEdificioEnAsunto_(direcciones, asunto);   // el edificio nombrado en el asunto pesa más que la dirección de correo
+  if (porNombre) return porNombre;
   const h = buscarInmueble_(indice, correos, texto);
   if (h.cod) return h;
   const t = norm_(texto);
@@ -284,6 +286,19 @@ function unirAInmueble_(indice, direcciones, correos, texto) {
     if (t.indexOf(direcciones[i].clave) > -1) return { cod: direcciones[i].cod, contrato: direcciones[i].contrato, via: 'dirección del inmueble' };
   }
   return { cod: '', contrato: '', via: '' };
+}
+
+function correosDeClientes_(correos) { return (correos || []).filter(function (c) { return !/@patrimonios\.co$/i.test(String(c)); }); }
+
+/** Si el asunto nombra un edificio («Cavipetrol») y solo un inmueble nuestro está en él, es ese. */
+function porEdificioEnAsunto_(direcciones, asunto) {
+  const palabras = String(asunto || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/)
+    .filter(function (w) { return w.length >= 7 && !/^(asamblea|edificio|conjunto|residencial|apartamento|contrato|inmueble|arrendamiento|extraordinaria|ordinaria|convocatoria|citacion|reparacion|solicitud|respuesta|terminacion|notificacion|propietario|recordatorio|comunicado|administracion|entrega|factura|patrimonios|inmobiliarios|parqueadero|oficina|carrera|deposito|interior|diagonal|transversal|avenida|agrupacion|apartaestudio|horizontal|propiedad)$/.test(w); });
+  for (let i = 0; i < palabras.length; i++) {
+    const con = direcciones.filter(function (d) { return d.clave.indexOf(palabras[i]) > -1; });
+    if (con.length === 1) return { cod: con[0].cod, contrato: con[0].contrato, via: 'edificio nombrado en el asunto' };
+  }
+  return null;
 }
 
 function direccionesDe_(indice) {

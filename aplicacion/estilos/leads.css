@@ -35,3 +35,8 @@
 #visita-app .ld-ciudad, #visita-app .ld-barra label span { display: inline-flex; align-items: center; gap: 5px; }
 #visita-app .ld-ciudad { font-size: 13px; font-weight: 600; color: var(--v-text); }
 #visita-app .ld-ciudad svg, #visita-app .ld-barra label span svg { width: 15px; height: 15px; }
+
+/* Marcas de «correo enviado» y «ya agendó» */
+.ld-marcas{display:flex;gap:6px;flex-wrap:wrap}
+.ld-marca{font-size:12px;font-weight:600;border:1px solid var(--v-line);border-radius:999px;padding:3px 10px}
+.ld-marca-ok{color:#0B7A75;border-color:#0B7A75;background:#0B7A7514}

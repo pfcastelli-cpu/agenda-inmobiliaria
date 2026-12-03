@@ -1,6 +1,8 @@
 // Vista «panorama» de Casos: terminaciones y asambleas con barra de filtros, resumen y tarjetas agrupadas por mes.
 // Filtros (recomendación de usabilidad): atajos de tiempo + selector de mes con flechas + ciudad / quién pide / estado.
 import { cargarDirecciones, dirInmueble, ubicacionCaso } from './casos-direcciones.js';
+import { polizaDe } from './casos-mantenimiento.js';
+import { citaciones, proximaCitacion, textoCita } from './casos-asamblea.js';
 // Solo pinta HTML a partir de las filas que trae casos-inmuebles.js. No guarda nada ni usa datos personales.
 
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -26,8 +28,8 @@ export const colorMes = (k) => (k && k !== 'sin-fecha' ? COLORES_MES[(+k.slice(5
 export function fechaClave(c) {
   const d = c.datos || {};
   if (c.tipo === 'terminacion') return d.fecha_entrega || c.fecha_limite || null;
-  if (c.tipo === 'asamblea') return d.fecha_asamblea || null;
-  if (c.tipo === 'mantenimiento') return d.fin_obra || d.inicio_obra || null;
+  if (c.tipo === 'asamblea') return proximaCitacion(c)?.fecha || null;
+  if (c.tipo === 'mantenimiento') return d.fin_obra || d.inicio_obra || d.fecha_reporte || c.fechaReporte || c.fechaPista || null;
   return c.fecha_limite || null;
 }
 
@@ -41,7 +43,9 @@ const ciudadDe = (c) => CAMPOS[c.tipo]?.tercero[1](c);
 
 /** «Vencido» = fecha ya pasada y el caso sigue pendiente (una asamblea realizada no cuenta). */
 const pendiente = (c) => !c.cerrado_en && !['realizada', 'cerrada', 'descartado'].includes(c.estado);
-const vencido = (c, hoy) => { const f = fechaClave(c); return !!f && f < hoy && pendiente(c); };
+/* En una reparación, la fecha del reporte sirve para ordenar, pero no «vence»: solo vencen las fechas de obra. */
+const soloReporte = (c) => c.tipo === 'mantenimiento' && !c.datos?.fin_obra && !c.datos?.inicio_obra && !!fechaClave(c);
+const vencido = (c, hoy) => { const f = soloReporte(c) ? null : fechaClave(c); return !c._det && !!f && f < hoy && pendiente(c); };
 
 const ATAJOS = [['todos', 'Todos'], ['este_mes', 'Este mes'], ['prox_mes', 'Próximo mes'], ['30', 'Próximos 30 días'], ['vencidos', 'Vencidos'], ['sin_fecha', 'Sin fecha']];
 const NOMBRE_ATAJO = Object.fromEntries(ATAJOS);
@@ -86,14 +90,17 @@ const contar = (lista, fn) => lista.reduce((acc, c) => { const k = fn(c); if (k)
 function urgencia(c, hoy) {
   const fc = fechaClave(c);
   if (c._det) return { color: GRIS, texto: '' };
-  if (!pendiente(c)) return { color: GRIS, texto: fc ? `hace ${Math.max(0, dias(fc, hoy))} día(s)` : '' };
+  if (!pendiente(c)) return { color: GRIS, texto: !fc ? '' : fc === hoy ? 'hoy' : `hace ${Math.max(0, dias(fc, hoy))} día(s)` };
   if (!fc) return { color: GRIS, texto: '' };
+  if (soloReporte(c)) { const h = Math.max(0, dias(fc, hoy)); return { color: h > 15 ? AMBAR : AZUL, texto: h === 0 ? 'hoy' : `hace ${h} día(s)` }; }
   const n = dias(hoy, fc);
   if (n < 0) return { color: ROJO, texto: `Vencido hace ${-n} día(s)` };
   if (n === 0) return { color: ROJO, texto: 'Hoy' };
   if (n <= 30) return { color: AMBAR, texto: `en ${n} día(s)` };
   return { color: AZUL, texto: `en ${n} día(s)` };
 }
+
+const corto = (f) => new Date(f).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', timeZone: 'America/Bogota' });
 
 function tarjeta(c, hoy, escape) {
   const d = c.datos || {};
@@ -103,14 +110,24 @@ function tarjeta(c, hoy, escape) {
   let titulo;
   if (c.tipo === 'terminacion') {
     titulo = ubicacionCaso(c) || 'Terminación';
-    if (d.fecha_aviso && d.fecha_entrega) {
-      const m = meses(d.fecha_aviso, d.fecha_entrega);
-      etiquetas.push(m >= 3 ? insignia(`Aviso con ${Math.floor(m)} meses de anticipación`, VERDE, escape) : insignia(`Aviso con solo ${m < 1 ? dias(d.fecha_aviso, d.fecha_entrega) + ' días' : m.toFixed(1).replace('.', ',') + ' meses'} (menos de 3)`, ROJO, escape));
+    const referencia = d.fecha_vencimiento || d.fecha_entrega;
+    if (d.fecha_aviso && referencia && d.solicitante !== 'Propietario') {
+      const m = meses(d.fecha_aviso, referencia);
+      etiquetas.push(m >= 3 ? insignia(`Aviso con ${Math.floor(m)} meses de anticipación`, VERDE, escape) : insignia(`Aviso con solo ${m < 1 ? dias(d.fecha_aviso, referencia) + ' días' : m.toFixed(1).replace('.', ',') + ' meses'} (menos de 3)`, ROJO, escape));
     }
     if (d.solicitante) etiquetas.push(insignia(`Lo pide: ${d.solicitante.toLowerCase()}`, AZUL, escape));
     if (d.estado_solicitud) etiquetas.push(insignia(d.estado_solicitud, d.estado_solicitud.startsWith('Env') ? AMBAR : GRIS, escape));
+    const e = c.evidencia;
+    if (e && pendiente(c)) {
+      if (e.propietario) etiquetas.push(insignia(`✉ Propietario: escrito ${corto(e.propietario.fecha)}`, VERDE, escape));
+      if (e.arrendatario) etiquetas.push(insignia(`✉ Arrendatario: escrito ${corto(e.arrendatario.fecha)}`, VERDE, escape));
+      if (e.sinResponder) etiquetas.push(insignia(`Llegó correo el ${corto(e.sinResponder.fecha)} sin respuesta a la vista`, ROJO, escape));
+      else if (!e.propietario && !e.arrendatario) etiquetas.push(insignia('No encontramos correo nuestro desde el aviso', AMBAR, escape));
+    }
   } else if (c.tipo === 'mantenimiento') {
     titulo = c.titulo;
+    const pol = polizaDe(d);
+    if (pol.tiene) etiquetas.push(insignia(`🛡 Con póliza de hogar · ${pol.tarifa}`, AMBAR, escape));
     const col = { inicial: GRIS, sin_cotizacion: AMBAR, pendiente_cotizar: '#7A4FBF', cotizado: '#0277BD', propietario: '#7A4FBF', en_ejecucion: VERDE, en_encuesta: VERDE }[c.estado] || GRIS;
     etiquetas.push(insignia(d.estado_sedi || c.estado, col, escape));
     etiquetas.push(insignia(`Cotización: ${(d.cotizacion || 'Pendiente').toLowerCase()}`, d.cotizacion === 'Cotizado' ? VERDE : AMBAR, escape));
@@ -125,10 +142,13 @@ function tarjeta(c, hoy, escape) {
     titulo = c.copropiedad || c.titulo;
     if (d.tipo_asamblea) etiquetas.push(insignia(d.tipo_asamblea, AZUL, escape));
     if (d.modalidad && d.modalidad !== 'Por confirmar') etiquetas.push(insignia(d.modalidad, '#0277BD', escape));
-    etiquetas.push(d.propietario_avisado === 'si' ? insignia('Propietario avisado', VERDE, escape) : d.propietario_avisado === 'no' ? insignia('Falta avisar al propietario', ROJO, escape) : insignia('Aviso por confirmar', GRIS, escape));
+    const segunda = citaciones(c).find((x) => x.n === 2);
+    if (segunda) etiquetas.unshift(insignia(`2.ª convocatoria: ${textoCita(segunda)}`, AMBAR, escape));
+    if (segunda && segunda.fecha >= hoy && (c.cerrado_en || c.estado === 'realizada')) etiquetas.unshift(insignia('Figura cerrado y aún tiene convocatoria', ROJO, escape));
+    etiquetas.push(d.propietario_avisado === 'si' ? insignia('Propietario avisado', VERDE, escape) : c.asm?.enviado ? insignia(`✉ Salió correo nuestro ${corto(c.asm.enviado.fecha)}`, VERDE, escape) : d.propietario_avisado === 'no' ? insignia('Falta avisar al propietario', ROJO, escape) : insignia('Aviso por confirmar', GRIS, escape));
     if (d.poder) etiquetas.push(insignia(d.poder, AMBAR, escape));
   }
-  const cuando = c._det && c.tipo !== 'asamblea' ? `Último correo: ${fecha(fin)}` : fin ? `${diaSemana(fin)} ${fecha(fin)}${d.hora ? ', ' + escape(d.hora) : ''}` : 'Fecha por confirmar';
+  const cuando = c._det && c.tipo !== 'asamblea' ? `Último correo: ${fecha(fin)}` : soloReporte(c) ? `${d.fecha_reporte || c.fechaReporte ? 'Reportado' : 'Último correo de reparación'}: ${fecha(fin)}` : !fin && c.tipo === 'mantenimiento' ? 'Sin fecha: anótela dentro' : fin ? (c.tipo === 'asamblea' ? `Citación: ${escape(textoCita(proximaCitacion(c)))}` : `${diaSemana(fin)} ${fecha(fin)}${d.hora ? ', ' + escape(d.hora) : ''}`) : 'Fecha por confirmar';
   if (c._det) { etiquetas.unshift(insignia(c._porVerificar ? 'Por verificar' : '✓ Verificado', c._porVerificar ? AMBAR : VERDE, escape)); etiquetas.push(insignia(`${c._det.correos.length} correo(s)`, GRIS, escape)); }
   if (d.plazo || d.recordatorio || c.fecha_limite) etiquetas.push(insignia(`⏰ ${d.plazo || c.fecha_limite ? 'Plazo ' + fecha(d.plazo || c.fecha_limite) : ''}${d.recordatorio ? (d.plazo || c.fecha_limite ? ' · ' : '') + 'Recordar ' + fecha(d.recordatorio) : ''}`, ((d.plazo || c.fecha_limite || '9') < hoy || (d.recordatorio && d.recordatorio <= hoy)) ? ROJO : AZUL, escape));
   if (c._pqr) etiquetas.unshift(insignia(c._pqr, c._pqr === 'Pendiente de responder' ? ROJO : c._pqr === 'Respondida' ? VERDE : GRIS, escape));
@@ -220,7 +240,7 @@ export function panorama(tipo, filas, f, escape, hoy) {
       const proximos = claves.filter((k) => k !== 'sin-fecha' && k >= mesActual).sort();
       const pasados = claves.filter((k) => k !== 'sin-fecha' && k < mesActual).sort().reverse();
       const bloque = (k) => {
-        const abierto = k === 'sin-fecha' || k >= mesActual || k === pasados[0]; // el último mes que pasó queda a la vista
+        const abierto = tipo === 'mantenimiento' || k === 'sin-fecha' || k >= mesActual || k === pasados[0]; // el último mes que pasó queda a la vista
         const col = colorMes(k);
         return `<details ${abierto ? 'open' : ''} style="margin-top:16px;border-left:8px solid ${col};background:${col}0D;border-radius:6px;padding:4px 10px 10px"><summary style="cursor:pointer;font-weight:700;font-size:17px;color:${col};text-transform:capitalize;min-height:36px">${escape(rotuloMes(k))} <span style="font-size:13px;font-weight:500;color:var(--v-muted)">(${porMes[k].length})${k < mesActual && k !== 'sin-fecha' ? ' · ya pasó' : ''}</span></summary>
           <div style="display:grid;gap:10px;margin-top:8px">${porMes[k].sort(ord).map((c) => tarjeta(c, hoy, escape)).join('')}</div></details>`;

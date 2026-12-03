@@ -119,10 +119,10 @@ export function ciudadDelLead(lead, inmuebles) {
 }
 
 /** Primer mensaje para escribirle por WhatsApp a quien preguntó en un portal. */
-export function saludoLead(lead) {
+export function saludoLead(lead, enlace = '') {
   const nombre = ciudadBonita(String(lead.nombre || '').trim().split(/\s+/)[0]);
   const portal = ['ciencuadras', 'metrocuadrado', 'fincaraiz'].includes(lead.portal) ? ` en ${PORTALES[lead.portal]}` : '';
-  return `Hola${nombre ? ` ${nombre}` : ''}, te escribimos por tu interés en ${lead.numero_inmueble ? `el inmueble Nº ${lead.numero_inmueble}` : 'uno de nuestros inmuebles'}${portal}. ¿Te ayudamos a agendar una visita?`;
+  return `Hola${nombre ? ` ${nombre}` : ''}, te escribimos por tu interés en ${lead.numero_inmueble ? `el inmueble Nº ${lead.numero_inmueble}` : 'uno de nuestros inmuebles'}${portal}. ${enlace ? `Puedes escoger el día y la hora de la visita aquí: ${enlace}` : '¿Te ayudamos a agendar una visita?'}`;
 }
 
 /** Enlace a WhatsApp: en computador va directo a WhatsApp Web; en el celular abre la aplicación. */

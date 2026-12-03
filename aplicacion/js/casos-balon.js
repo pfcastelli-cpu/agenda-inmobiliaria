@@ -67,8 +67,8 @@ export function textoPlazo(iso, hoy, verbo) {
 export function htmlBalon(b, escape, extra = null) {
   if (!b) return '';
   const [c, fondo, punto] = COL[b.quien];
-  const venc = extra && ((extra.plazo && extra.plazo < extra.hoy) || (extra.recordatorio && extra.recordatorio <= extra.hoy));
-  const lineas = extra ? [extra.plazo ? textoPlazo(extra.plazo, extra.hoy, 'plazo') : '', extra.recordatorio ? textoPlazo(extra.recordatorio, extra.hoy, 'recordar') : ''].filter(Boolean) : [];
+  const venc = extra && b.quien !== 'nadie' && ((extra.plazo && extra.plazo < extra.hoy) || (extra.recordatorio && extra.recordatorio <= extra.hoy));
+  const lineas = extra && b.quien !== 'nadie' ? [extra.plazo ? textoPlazo(extra.plazo, extra.hoy, 'plazo') : '', extra.recordatorio ? textoPlazo(extra.recordatorio, extra.hoy, 'recordar') : ''].filter(Boolean) : [];
   const form = extra ? `<details style="margin-top:8px"${venc ? ' open' : ''}><summary style="cursor:pointer;font-size:13px;font-weight:600;min-height:32px">⏰ Recordatorio y plazo máximo</summary>
       <form id="balon-form" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:6px">
         <label class="v-field">Recordarme actuar el<input id="balon-rec" class="v-input" type="date" value="${escape(extra.recordatorio || '')}"></label>
