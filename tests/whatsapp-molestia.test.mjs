@@ -25,3 +25,29 @@ test('motivo: siempre con el prefijo y recortado', () => {
   const m = motivoMolestia('sin_respuesta', 'x'.repeat(500));
   assert.ok(m.startsWith(PREFIJO_MOLESTIA) && m.length < 200);
 });
+
+import { destinosMolestia, esComercial } from '../supabase/functions/_shared/wa-molestia.ts';
+const contactos = {
+  correo_solicitudes: 'solicitudes@patrimonios.co',
+  correo_asesores: 'asesor1@patrimonios.co, asesorbqa@patrimonios.co, publicidad@patrimonios.co',
+  correos_comerciales: [
+    { correo: 'asesor1@patrimonios.co', ciudades: ['Bogotá', 'Chía', 'La Calera'] },
+    { correo: 'asesorbqa@patrimonios.co', ciudades: ['Barranquilla', 'Soledad', 'Puerto Colombia'] },
+    { correo: 'publicidad@patrimonios.co', ciudades: ['Medellín'] },
+  ],
+};
+test('destino: comercial va al correo de su ciudad', () => {
+  const base = { contactos, perfiles: ['interesado_arriendo'], mensaje: 'Nadie me responde' };
+  assert.deepEqual(destinosMolestia({ ...base, ciudad: 'Bogotá' }), ['asesor1@patrimonios.co']);
+  assert.deepEqual(destinosMolestia({ ...base, ciudad: 'Medellín' }), ['publicidad@patrimonios.co']);
+  assert.deepEqual(destinosMolestia({ ...base, ciudad: 'Soledad' }), ['asesorbqa@patrimonios.co']);
+  assert.equal(destinosMolestia({ ...base, ciudad: null }).length, 3);
+});
+test('destino: arriendo vigente, locativas o sin clasificar van a solicitudes', () => {
+  const sol = ['solicitudes@patrimonios.co'];
+  assert.deepEqual(destinosMolestia({ contactos, perfiles: ['arrendatario'], ciudad: 'Bogotá' }), sol);
+  assert.deepEqual(destinosMolestia({ contactos, perfiles: ['interesado_arriendo'], temaClave: 'locativas', ciudad: 'Bogotá' }), sol);
+  assert.deepEqual(destinosMolestia({ contactos, perfiles: ['interesado_arriendo'], mensaje: 'Pésimo servicio, nadie arregla la filtración', ciudad: 'Bogotá' }), sol);
+  assert.deepEqual(destinosMolestia({ contactos, perfiles: [], ciudad: 'Bogotá' }), sol);
+  assert.equal(esComercial({ perfiles: ['propietario'] }), false);
+});

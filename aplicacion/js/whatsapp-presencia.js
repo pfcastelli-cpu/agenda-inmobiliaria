@@ -49,9 +49,20 @@ function aviso() {
   return el;
 }
 
+// Globito rojo con el número de conversaciones que requieren a una persona, en el botón «WhatsApp» del menú.
+function pintarGlobito(n) {
+  document.querySelectorAll('[data-view="whatsapp"]').forEach((b) => {
+    let g = b.querySelector('.v-contador');
+    if (!g) { g = document.createElement('span'); g.className = 'v-contador'; b.append(g); }
+    g.hidden = !n; g.textContent = n > 9 ? '9+' : String(n);
+    g.setAttribute('aria-label', `${n} conversaciones requieren a una persona`);
+  });
+}
+
 export function detenerPresenciaWhatsapp() {
   temporizadores.forEach(clearInterval); temporizadores = [];
   aviso().hidden = true;
+  pintarGlobito(0);
 }
 
 export function iniciarPresenciaWhatsapp({ supabase, empresaId, vistaActual, irAWhatsapp }) {
@@ -72,6 +83,7 @@ export function iniciarPresenciaWhatsapp({ supabase, empresaId, vistaActual, irA
       .eq('empresa_id', empresaId).eq('requiere_atencion', true).neq('estado', 'cerrada').limit(50);
     const el = aviso();
     if (error || !data) return;
+    pintarGlobito(data.length);
     const molesto = (c) => /^cliente molesto/i.test(c.motivo_pausa || '');
     data.sort((a, b) => molesto(b) - molesto(a)); // el cliente molesto encabeza el aviso
     const enWA = vistaActual() === 'whatsapp';

@@ -54,7 +54,8 @@ Actualizado: 02-dic-2026. Detalle anterior: `docs/historico/ESTADO-2026-12-02-co
 
 ## Publicado 3-dic: alerta de cliente molesto en WhatsApp (commit ee73d70, autorizado por Felipe)
 - `_shared/wa-molestia.ts`: marca «requiere atención» por «nadie me responde» o molestia en cualquier modo; va primero y manda correo (asesor asignado o «correo de asesores»). No escribe al cliente. `whatsapp-webhook` desplegada (sin JWT; sin firma responde 401). Incluyó mostrar una sola vez el número repetido en el webhook (`whatsapp-respaldo` NO redesplegada).
-- Falta: llenar «correo de asesores» en Ajustes de WhatsApp (vacío). Sin ver aún con un mensaje real; no marca hacia atrás.
+- «correo de asesores» ya lleno (3-dic). Sin ver aún con un mensaje real; no marca hacia atrás.
+- 3-dic (LOCAL, sin desplegar): avisos de cliente molesto por tema: comercial (arrendar/comprar/consignar) -> correo comercial de la ciudad del inmueble (`contactos.correos_comerciales`: Bogotá/Chía/Funza/La Calera/Mosquera = asesor1@, Barranquilla/Puerto Colombia/Soledad = asesorbqa@, Medellín = publicidad@); otro tema o sin clasificar -> `correo_solicitudes` (solicitudes@). Ya cargado en la base; falta desplegar `whatsapp-webhook` (sin JWT). Sin pantalla en Ajustes para editarlo.
 - Revisión de 50 chats (3-dic): el bot anterior da la administración errada en muchos; sin corregir.
 
 ## Publicado 3-dic: reparaciones locativas

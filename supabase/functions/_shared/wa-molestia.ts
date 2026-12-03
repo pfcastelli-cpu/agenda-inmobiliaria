@@ -48,3 +48,32 @@ export function motivoMolestia(tipo: 'sin_respuesta' | 'molestia', texto: string
 
 // Filtro para avisar una sola vez: solo actualiza (y entonces se manda correo) si la conversación no estaba ya marcada por molestia.
 export const SOLO_SI_NO_ESTABA_AVISADA = `requiere_atencion.eq.false,motivo_pausa.is.null,motivo_pausa.not.like."${PREFIJO_MOLESTIA}*"`;
+
+// ¿A quién se le avisa? Tema comercial (interesado en arrendar, comprar o consignar) -> los correos comerciales de la ciudad del inmueble.
+// Cualquier otro tema (arriendo vigente, reparación locativa, pagos, entrega…) o sin clasificar -> correo de solicitudes.
+const COMERCIALES = ['interesado_arriendo', 'interesado_compra', 'consignacion'];
+const TEMAS_NO_COMERCIALES = /locativ|contab|solicitud|entrega|reparac|pago|administr/;
+const PALABRAS_NO_COMERCIALES = /\b(reparacion|reparaciones|arreglo|arreglos|filtracion|humedad|goteras?|danos?|canon|contrato|administracion|cobro|factura|pago|pagos|entrega|devolucion|deposito|renovacion|terminacion|locativ\w*)\b/;
+const correos = (v: unknown) => String(v ?? '').split(/[,;\s]+/).filter((x) => x.includes('@'));
+
+export interface ContextoDestino {
+  contactos?: Record<string, any>; perfiles?: string[]; temaClave?: string | null; mensaje?: string; ciudad?: string | null;
+}
+
+export function esComercial(c: ContextoDestino): boolean {
+  const perfiles = c.perfiles || [];
+  if (!perfiles.some((p) => COMERCIALES.includes(p)) || perfiles.includes('arrendatario')) return false;
+  if (c.temaClave && TEMAS_NO_COMERCIALES.test(llano(c.temaClave))) return false;
+  return !PALABRAS_NO_COMERCIALES.test(llano(c.mensaje));
+}
+
+export function destinosMolestia(c: ContextoDestino): string[] {
+  const ct = c.contactos || {};
+  if (!esComercial(c)) return correos(ct.correo_solicitudes);
+  const lista: { correo: string; ciudades?: string[] }[] = Array.isArray(ct.correos_comerciales) ? ct.correos_comerciales : [];
+  const ciudad = llano(c.ciudad);
+  const deLaCiudad = ciudad ? lista.filter((x) => (x.ciudades || []).some((z) => llano(z) === ciudad)) : [];
+  const elegidos = deLaCiudad.length ? deLaCiudad : lista;
+  const resultado = [...new Set(elegidos.flatMap((x) => correos(x.correo)))];
+  return resultado.length ? resultado : correos(ct.correo_asesores);
+}

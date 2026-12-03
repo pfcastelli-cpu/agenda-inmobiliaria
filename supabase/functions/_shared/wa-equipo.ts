@@ -2,7 +2,7 @@
 // Si el SQL 136 todavía no está aplicado, nada de esto rompe la respuesta al cliente.
 import { enviarCorreoEmpresa, esc } from './correo-empresa.ts';
 import { elegirResponsable, esPeticionNueva } from './wa-atencion.ts';
-import { detectarMolestia, motivoMolestia, SOLO_SI_NO_ESTABA_AVISADA } from './wa-molestia.ts';
+import { destinosMolestia, detectarMolestia, motivoMolestia, SOLO_SI_NO_ESTABA_AVISADA } from './wa-molestia.ts';
 
 // deno-lint-ignore no-explicit-any
 type Admin = any;
@@ -45,7 +45,7 @@ export async function marcarContactoEnviado(admin: Admin, convId: string) {
 }
 
 // Cliente molesto o que dice que nadie le responde: marca «requiere atención» (en cualquier modo) y avisa por correo una sola vez.
-// No le escribe al cliente. Correo: al asesor asignado; si no hay, al «correo de asesores» de Ajustes de WhatsApp.
+// No le escribe al cliente. Correo: al asesor asignado; si no hay, tema comercial -> comerciales de la ciudad; otro tema -> solicitudes.
 export async function avisarMolestia(admin: Admin, empresaId: string, cfgWA: Fila, conv: Fila, mensaje: string | undefined, urlPlataforma: string) {
   const tipo = detectarMolestia(mensaje);
   if (!tipo) return;
@@ -53,7 +53,9 @@ export async function avisarMolestia(admin: Admin, empresaId: string, cfgWA: Fil
   const { data: primera } = await admin.from('agenda_wa_conversaciones').update(cambios).eq('id', conv.id).or(SOLO_SI_NO_ESTABA_AVISADA).select('id');
   if (!primera?.length) return;
   Object.assign(conv, cambios);
-  let destinos = String(cfgWA.contactos?.correo_asesores || '').split(/[,;\s]+/).filter((x) => x.includes('@'));
+  let temaClave: string | null = null;
+  if (conv.tema_id) temaClave = (await admin.from('agenda_wa_temas').select('clave').eq('id', conv.tema_id).maybeSingle().then((r: Fila) => r.data?.clave, () => null)) || null;
+  let destinos = destinosMolestia({ contactos: cfgWA.contactos, perfiles: conv.perfiles, temaClave, mensaje, ciudad: await ciudadDeInmueble(admin, empresaId, conv.inmueble_numero) });
   if (conv.asesor_id) {
     const { data: a } = await admin.from('agenda_asesores').select('correo').eq('empresa_id', empresaId).eq('id', conv.asesor_id).maybeSingle();
     if (a?.correo) destinos = [a.correo];
