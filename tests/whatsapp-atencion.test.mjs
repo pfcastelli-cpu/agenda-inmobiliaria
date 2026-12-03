@@ -62,3 +62,24 @@ test('plantillas de Meta: idioma de Colombia, sin duplicar', () => {
   assert.ok(r.filter((p) => p.nombre !== 'otra').every((p) => p.idioma === 'es_CO'));
   assert.equal(textoDePlantilla({ texto: 'Hola {{1}}' }, ['Ana']), 'Hola Ana');
 });
+
+import { minutosReactivar } from '../supabase/functions/_shared/wa-atencion.ts';
+import { limitarReescritura, proporcionCambiada } from '../supabase/functions/_shared/wa-revision.ts';
+test('reactivar la IA: minutos, o las horas antiguas, o nunca', () => {
+  assert.equal(minutosReactivar({ contactos: { reactivar_ia_minutos: 10 }, reactivar_ia_horas: 5 }), 10);
+  assert.equal(minutosReactivar({ contactos: {}, reactivar_ia_horas: 2 }), 120);
+  assert.equal(minutosReactivar({ contactos: {} }), 0);
+});
+test('revisión: corregir tildes y comas se acepta; reescribir se descarta', () => {
+  const base = { veredicto: 'mejorar', errores_ortografia: true, cambios: [], alertas: [] };
+  const mio = 'hola buenas tardes el apartamento esta disponible, quiere visitarlo mañana';
+  const ok = limitarReescritura(mio, { ...base, texto_sugerido: 'Hola, buenas tardes. El apartamento está disponible, ¿quiere visitarlo mañana?' });
+  assert.equal(ok.reescritura_descartada, false);
+  assert.match(ok.texto_sugerido, /está disponible/);
+  const nuevo = limitarReescritura(mio, { ...base, texto_sugerido: 'Estimado cliente, con mucho gusto le informo que contamos con ese inmueble y quedamos atentos a coordinar una cita cuando usted prefiera.' });
+  assert.equal(nuevo.reescritura_descartada, true);
+  assert.equal(nuevo.texto_sugerido, mio);
+  const riesgo = limitarReescritura(mio, { ...base, veredicto: 'no_enviar', texto_sugerido: 'Otra versión completamente distinta y segura del mensaje.' });
+  assert.equal(riesgo.reescritura_descartada, false);
+  assert.equal(proporcionCambiada('Hola, ¿cómo está?', 'hola como esta'), 0);
+});

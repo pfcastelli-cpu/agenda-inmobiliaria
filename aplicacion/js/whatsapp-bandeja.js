@@ -485,7 +485,33 @@ export async function renderWhatsapp({ el, supabase, empresaId, escape, toast, p
           ${igual ? '' : `<div class="wa-rev-sug"><span>Texto sugerido</span><p>${esc(r.texto_sugerido)}</p></div>`}
           ${r.cambios.length ? `<ul class="wa-rev-cambios">${r.cambios.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}
           <div class="wa-rev-acc">${igual ? '' : '<button type="button" class="wa-rev-btn" data-r="sug">Usar el sugerido y enviar</button><button type="button" class="wa-rev-btn wa-sec" data-r="editar">Pasarlo a la caja para editarlo</button>'}
-            ${igual || !r.errores_ortografia ? `<button type="button" class="wa-rev-btn ${igual ? '' : 'wa-sec'}" data-r="mio">${igual ? 'Enviar' : 'Enviar el mío'}</button>` : '<p class="wa-rev-cli">Hay faltas de ortografía: use el sugerido o corrija su mensaje para poder enviarlo.</p>'}<button type="button" class="wa-rev-btn wa-sec" data-r="cerrar">Seguir editando</button></div>`;
+            ${igual || !r.errores_ortografia ? `<button type="button" class="wa-rev-btn ${igual ? '' : 'wa-sec'}" data-r="mio">${igual ? 'Enviar' : 'Enviar el mío'}</button>` : '<p class="wa-rev-cli">Hay faltas de ortografía: use el sugerido o corrija su mensaje para poder enviarlo.</p>'}<button type="button" class="wa-rev-btn wa-sec" data-r="cerrar">Seguir editando</button>${r.veredicto === 'no_enviar' ? '' : '<button type="button" class="wa-rev-btn wa-sec" data-r="mejorar">✨ Mejorar la redacción</button>'}</div>
+          <div class="wa-rev-mej" hidden></div>`;
+        // Segunda opinión opcional: la IA propone una redacción mejor SIN tocar el mensaje corregido de arriba.
+        panelRev.querySelector('[data-r=mejorar]')?.addEventListener('click', async (ev) => {
+          const btn = ev.currentTarget;
+          const caja = panelRev.querySelector('.wa-rev-mej');
+          const base = (r.texto_sugerido || texto).trim();
+          btn.disabled = true;
+          caja.hidden = false;
+          caja.innerHTML = '<p class="wa-rev-carga">La IA está pensando una mejor redacción…</p>';
+          let m;
+          try {
+            const { data, error } = await supabase.functions.invoke('whatsapp-redactar', { body: { accion: 'revisar', modo: 'mejorar', conversacion_id: conv.id, texto: base } });
+            m = error ? { ok: false, error: error.message } : data;
+          } catch (e) { m = { ok: false, error: mensajeError(e, 'sin conexión') }; }
+          btn.disabled = false;
+          if (!m?.ok) { caja.innerHTML = `<p class="wa-rev-carga">No se pudo mejorar la redacción (${esc(m?.error || 'sin conexión')}).</p>`; return; }
+          if (m.texto_sugerido.trim() === base) { caja.innerHTML = '<p class="wa-rev-carga">La IA considera que el mensaje ya está bien redactado.</p>'; return; }
+          caja.innerHTML = `<div class="wa-rev-tit">✨ Mejora de redacción (sugerencia)</div>
+            ${m.alertas?.length ? `<ul class="wa-rev-alertas">${m.alertas.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}
+            <div class="wa-rev-sug"><span>Redacción sugerida</span><p>${esc(m.texto_sugerido)}</p></div>
+            ${m.cambios?.length ? `<ul class="wa-rev-cambios">${m.cambios.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}
+            <div class="wa-rev-acc"><button type="button" class="wa-rev-btn" data-m="mejor">Enviar la mejorada</button><button type="button" class="wa-rev-btn wa-sec" data-m="corr">Enviar la corregida</button><button type="button" class="wa-rev-btn wa-sec" data-m="caja">Pasar la mejorada a la caja</button></div>`;
+          caja.querySelector('[data-m=mejor]')?.addEventListener('click', () => enviarTexto(m.texto_sugerido));
+          caja.querySelector('[data-m=corr]')?.addEventListener('click', () => enviarTexto(base));
+          caja.querySelector('[data-m=caja]')?.addEventListener('click', () => { const t2 = hilo.querySelector('#wa-texto'); t2.value = m.texto_sugerido; t2.dispatchEvent(new Event('input')); cerrarPanel(); t2.focus(); });
+        });
         panelRev.querySelector('[data-r=sug]')?.addEventListener('click', () => enviarTexto(r.texto_sugerido));
         panelRev.querySelector('[data-r=editar]')?.addEventListener('click', () => { const t2 = hilo.querySelector('#wa-texto'); t2.value = r.texto_sugerido; t2.dispatchEvent(new Event('input')); cerrarPanel(); t2.focus(); });
         panelRev.querySelector('[data-r=mio]')?.addEventListener('click', () => {

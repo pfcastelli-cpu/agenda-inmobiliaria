@@ -68,6 +68,14 @@ export function quitarEnlacesDeAsesor(texto: string, cfgWA: Cfg): string {
 }
 
 // ¿La petición de ayuda es nueva? (nunca pidió, ya le contestó un asesor después, o la anterior tiene más de un día)
+// Minutos sin que un asesor escriba para que la IA se reactive sola (0 = nunca). Manda el valor en minutos; si no, las horas antiguas.
+export function minutosReactivar(cfgWA: Cfg): number {
+  const m = Number(cfgWA?.contactos?.reactivar_ia_minutos);
+  if (Number.isFinite(m) && m > 0) return m;
+  const h = Number(cfgWA?.reactivar_ia_horas);
+  return Number.isFinite(h) && h > 0 ? h * 60 : 0;
+}
+
 export function esPeticionNueva(pidioEn: string | null | undefined, ultimoAsesorEn: string | null | undefined, ahora = Date.now()): boolean {
   if (!pidioEn) return true;
   const p = new Date(pidioEn).getTime();

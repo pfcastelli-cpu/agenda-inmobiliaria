@@ -89,7 +89,7 @@ export async function renderWhatsappAjustes({ el, supabase, empresaId, escape: e
     <div class="wa-sec"><h3>Cómo atiende</h3>
       <div class="wa-grid2">
         <label class="v-field">Modelo de IA<input name="modelo" value="${esc(cfg.modelo || 'claude-haiku-5-5')}"></label>
-        <label class="v-field">Reactivar la IA sola tras (horas sin que un asesor escriba)<input type="number" min="1" max="720" name="reactivar" value="${esc(cfg.reactivar_ia_horas ?? '')}" placeholder="Vacío = nunca"></label>
+        <label class="v-field">Reactivar la IA sola tras (minutos sin que un asesor escriba)<input type="number" min="1" max="43200" name="reactivar" value="${esc(ct.reactivar_ia_minutos ?? (cfg.reactivar_ia_horas ? cfg.reactivar_ia_horas * 60 : ''))}" placeholder="Vacío = nunca"></label>
       </div>
       <label class="wa-check"><input type="checkbox" name="compartir" ${cfg.compartir_whatsapp_asesor !== false ? 'checked' : ''}> Si hace falta una persona y no hay nadie disponible (o nadie contesta), el bot puede dar el WhatsApp del asesor de la ciudad</label>
       <label class="wa-check"><input type="checkbox" name="revisar" ${cfg.revisar_mensajes_asesor !== false ? 'checked' : ''}> Antes de enviar, la IA revisa el mensaje del asesor: corrige errores, sugiere mejor redacción y avisa si algo va contra las normas o la ley</label>
@@ -247,6 +247,7 @@ export async function renderWhatsappAjustes({ el, supabase, empresaId, escape: e
     const contactos = { ...ct };
     for (const k of ['wa_bogota_medellin', 'wa_barranquilla', ...CAMPOS_CONTACTO.map(([x]) => x)]) { const v = f[`c_${k}`]?.value.trim(); if (v) contactos[k] = v; else delete contactos[k]; }
     contactos.alertas = { orden: f.al_orden.value, sonido: !!f.al_sonido.checked, repetir: Math.max(0, Math.min(120, Number(f.al_repetir.value) || 0)), prioridad: [...el.querySelectorAll('#al-prio li')].map((x) => x.dataset.k) };
+    if (f.reactivar.value) contactos.reactivar_ia_minutos = Math.max(1, Math.min(43200, Math.round(Number(f.reactivar.value)))); else delete contactos.reactivar_ia_minutos;
     contactos.por_ciudad = [...el.querySelectorAll('[data-ciudad]')].filter((i) => i.value.trim()).map((i) => ({ ciudad_id: i.dataset.ciudad, ciudad: i.dataset.nombre, whatsapp: i.value.trim() }));
     const modo = f.modo.value;
     // Si el texto es igual al original se guarda vacío: así el bot sigue recibiendo las mejoras de la plataforma.
@@ -258,7 +259,7 @@ export async function renderWhatsappAjustes({ el, supabase, empresaId, escape: e
       modo, phone_number_id: f.phone_number_id.value.trim(), numeros_prueba: lineas(f.numeros_prueba.value), numeros_bloqueados: lineas(f.numeros_bloqueados.value),
       enlaces_base: f.enlaces_base.value.trim().replace(/\/+$/, ''), prompt_reglas: reglasTxt, prompt_info: infoTxt, revisar_mensajes_asesor: f.revisar.checked,
       modelo: f.modelo.value.trim(), compartir_whatsapp_asesor: f.compartir.checked, reglas_adicionales: f.reglas.value,
-      reactivar_ia_horas: f.reactivar.value ? Number(f.reactivar.value) : null, contactos,
+      reactivar_ia_horas: null, contactos,
       plantillas: plantillas.filter((p) => p.nombre && p.nombre.trim()).map((p) => ({ nombre: p.nombre.trim(), idioma: (p.idioma || 'es_CO').trim(), despues: p.despues === 'ia' ? 'ia' : 'persona', texto: p.texto || '' })),
     };
     const msg = el.querySelector('#wa-aj-msg');

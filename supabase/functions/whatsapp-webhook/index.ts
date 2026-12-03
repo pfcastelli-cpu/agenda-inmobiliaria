@@ -14,7 +14,7 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { contextoInmuebles, ejecutarEtiquetas, responderConIA, type MensajeHist } from '../_shared/bot-ia.ts';
 import { registrarFallo } from '../_shared/fallos.ts';
-import { instruccionEquipo, mensajeContacto, quitarEnlacesDeAsesor, TONO } from '../_shared/wa-atencion.ts';
+import { instruccionEquipo, mensajeContacto, minutosReactivar, quitarEnlacesDeAsesor, TONO } from '../_shared/wa-atencion.ts';
 import { avisarMolestia, ciudadDeInmueble, marcarContactoEnviado, registrarPeticion, repartirPorTema, usuariosDisponibles } from '../_shared/wa-equipo.ts';
 import { PREFIJO_MOLESTIA } from '../_shared/wa-molestia.ts';
 import { descargarMedia, enviarTexto, extensionDe, extraerEntrantes, firmaValida, secretoIgual, soloDigitos, type EntranteWA } from '../_shared/whatsapp.ts';
@@ -199,11 +199,12 @@ async function procesarEntrante(e: EntranteWA) {
   }
   if (!debeResponderLaPlataforma(emp.cfgWA, e.telefono)) return;
 
-  // Reactivación automática de la IA tras N horas sin que un asesor escriba.
-  if (!conv.ia_activa && emp.cfgWA.reactivar_ia_horas) {
+  // Reactivación automática de la IA tras N minutos sin que un asesor escriba.
+  const minutosIA = minutosReactivar(emp.cfgWA);
+  if (!conv.ia_activa && minutosIA) {
     const { data: ult } = await admin.from('agenda_wa_mensajes').select('creado_en').eq('conversacion_id', conv.id).eq('origen', 'asesor').order('creado_en', { ascending: false }).limit(1).maybeSingle();
     const desde = new Date(ult?.creado_en || conv.pausada_en || conv.creado_en).getTime();
-    if (Date.now() - desde > emp.cfgWA.reactivar_ia_horas * 3600 * 1000) {
+    if (Date.now() - desde > minutosIA * 60 * 1000) {
       const motivo = String(conv.motivo_pausa || '').startsWith(PREFIJO_MOLESTIA) ? conv.motivo_pausa : null;
       await admin.from('agenda_wa_conversaciones').update({ ia_activa: true, estado: 'ia', motivo_pausa: motivo, pausada_en: null }).eq('id', conv.id);
       conv = { ...conv, ia_activa: true, estado: 'ia' };
