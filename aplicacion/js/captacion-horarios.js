@@ -57,7 +57,7 @@ export function agruparHorarios(filas) {
 }
 
 export async function buscarHorariosCaptacion(supabase, { empresaId, ciudadId, coberturaId, desde }) {
-  const { data, error } = await supabase.rpc('agenda_sugerir_horarios_captacion_ciudad', {
+  const { data, error } = await supabase.rpc('agenda_sugerir_horarios_captacion_ciudad_asesor', { // sql/142: a un asesor solo le devuelve sus horarios
     p_empresa_id: empresaId,
     p_ciudad_id: ciudadId,
     p_fecha_desde: desde,
