@@ -644,7 +644,7 @@ function formularioCliente() {
   return `
     <h3>Confirma tus datos</h3>
     <div class="pu-card">
-      <p class="pu-seleccion">${DIAS[state.fechaSel.getDay()]} ${state.fechaSel.getDate()} de ${MESES[state.fechaSel.getMonth()]} a las <strong>${formatoHora(state.slotSel.hora_inicio)}</strong></p>
+      <p class="pu-seleccion">${DIAS[state.fechaSel.getDay()]} ${state.fechaSel.getDate()} de ${MESES[state.fechaSel.getMonth()]} a las <strong>${formatoHora(state.slotSel.hora_inicio)}</strong> <small>(visita de ${minutosDe(state.slotSel)} min)</small></p>
       <label for="pu-nombre">Nombre completo</label>
       <input id="pu-nombre" type="text" autocomplete="name" value="${escaparHtml(state.cliente.nombre)}" placeholder="Nombre y apellido" required ${mostrarVerificacion ? 'disabled' : ''}>
       <label for="pu-telefono">Celular</label>
@@ -713,6 +713,12 @@ function accionesVisita(c, fecha, hora) {
   if (!botones.length) return '';
   const esc = (t) => String(t).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   return `${c.asesor_nombre ? `<p>Tu asesor: <b>${esc(c.asesor_nombre)}</b></p>` : ''}<div class="pu-acciones">${botones.map(([u, t]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${t}</a>`).join('')}</div>`;
+}
+
+// Duración real de la visita (hora fin - hora inicio) para decirla siempre igual al cliente.
+function minutosDe(s) {
+  const m = Math.round((new Date(`2000-01-01T${s.hora_fin}`) - new Date(`2000-01-01T${s.hora_inicio}`)) / 60000);
+  return Number.isFinite(m) && m > 0 ? m : 60;
 }
 
 function vistaConfirmado() {

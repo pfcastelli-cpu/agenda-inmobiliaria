@@ -194,7 +194,7 @@ async function procesarEntrante(e: EntranteWA) {
   await etiquetarPorPalabras(emp.empresaId, conv, e.texto);
   // Molestia o «nadie me responde»: se marca para una persona aunque conteste el bot anterior.
   if (!(emp.cfgWA.numeros_bloqueados || []).includes(e.telefono)) {
-    await avisarMolestia(admin, emp.empresaId, emp.cfgWA, conv, e.texto, `https://${String(emp.cfgEmpresa.dominio_publico || 'citas.patrimonios.co').replace(/[^a-zA-Z0-9.-]/g, '')}/`)
+    await avisarMolestia(admin, emp.empresaId, emp.cfgWA, conv, e.texto, `https://${String(emp.cfgEmpresa.dominio_publico || 'citas.patrimonios.co').replace(/[^a-zA-Z0-9.-]/g, '')}/?vista=whatsapp&conv=${conv.id}`)
       .catch((err) => console.error('whatsapp-webhook molestia', err instanceof Error ? err.message : err));
   }
   if (!debeResponderLaPlataforma(emp.cfgWA, e.telefono)) return;
@@ -272,7 +272,7 @@ async function procesarEntrante(e: EntranteWA) {
     return;
   }
   const dominio = String(emp.cfgEmpresa.dominio_publico || 'citas.patrimonios.co').replace(/[^a-zA-Z0-9.-]/g, '');
-  const aviso = await ejecutarEtiquetas(admin, emp.empresaId, emp.cfgWA, ia.r.etiquetas, { nombre: conv.nombre || e.nombre, telefono: e.telefono }, `https://${dominio}/`);
+  const aviso = await ejecutarEtiquetas(admin, emp.empresaId, emp.cfgWA, ia.r.etiquetas, { nombre: conv.nombre || e.nombre, telefono: e.telefono }, `https://${dominio}/?vista=whatsapp&conv=${conv.id}`);
   // ¿De verdad necesita a una persona? Con equipo disponible atiende aquí; sin nadie, se agrega el contacto directo (una sola vez por petición).
   const necesitaPersona = ia.r.etiquetas.some((t) => t.tipo === 'HUMANO' || t.tipo === 'SIN_INMUEBLE');
   let textoSalida = quitarEnlacesDeAsesor(ia.r.texto, emp.cfgWA);
@@ -298,7 +298,7 @@ async function procesarEntrante(e: EntranteWA) {
   else if (iaContesto && !molesto) cambios.sin_leer = 0;
   await clasificar(emp.empresaId, conv, temas, ia.r.etiquetas, cambios);
   await admin.from('agenda_wa_conversaciones').update(cambios).eq('id', conv.id);
-  if (necesitaPersona) await repartirPorTema(admin, emp.empresaId, emp.cfgWA, conv, cambios.tema_id ?? conv.tema_id ?? null, disponibles, `https://${dominio}/`);
+  if (necesitaPersona) await repartirPorTema(admin, emp.empresaId, emp.cfgWA, conv, cambios.tema_id ?? conv.tema_id ?? null, disponibles, `https://${dominio}/?vista=whatsapp&conv=${conv.id}`);
 }
 
 // Lo que contestó el bot anterior (Apps Script): solo se guarda para que el historial esté completo.
