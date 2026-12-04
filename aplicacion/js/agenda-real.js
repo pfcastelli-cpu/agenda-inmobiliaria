@@ -230,6 +230,8 @@ export function iniciarAgendaReal(acceso) {
   { const bp = root.querySelector('.v-nav button[data-view=pendientes]'); if (bp) { const m = document.createElement('span'); m.className = 'v-contador'; m.setAttribute('data-contador-propietarios', ''); m.hidden = true; bp.appendChild(m); } }
   actualizarContadorPropietarios();
   state.view = 'agenda';
+  // Enlace de un aviso por correo: ?vista=whatsapp&conv=<id> abre directo esa conversación.
+  try { const q = new URLSearchParams(window.location.search); if (q.get('vista') === 'whatsapp' && puede('whatsapp.ver')) { const c = q.get('conv'); if (c && /^[0-9a-f-]{36}$/i.test(c)) sessionStorage.setItem('wa_abrir', c); state.view = 'whatsapp'; window.history.replaceState(null, '', window.location.pathname); } } catch { /* sin enlace directo */ }
   state.asesorFiltro = 'all';
   state.filtroInicialAsesorAplicado = false;
   state.fecha = hoyISO();
@@ -1007,6 +1009,9 @@ const esRentando = (inm) => String(inm?.estado_crm || '').trim().toLowerCase() =
 const avisaArrendatario = (inm) => esRentando(inm) && inm?.sin_aviso_arrendatario !== true;
 const tieneRestriccionHorario = (inm) => Boolean((inm.dias_visita_permitidos && inm.dias_visita_permitidos.length) || inm.hora_visita_desde || inm.hora_visita_hasta || citasDesdeFutura(inm));
 
+// Todo lo que el botón "Restablecer horarios" borra: días, horas, duración, horario por día y fecha de inicio.
+const tieneConfigVisita = (inm) => Boolean((inm.dias_visita_permitidos && inm.dias_visita_permitidos.length) || inm.hora_visita_desde || inm.hora_visita_hasta || inm.duracion_visita_minutos || inm.horario_por_dia || inm.citas_desde);
+
 // "Citas desde": inmueble que aún no se entrega; las visitas solo se agendan a partir de esa fecha (null = ya).
 const fechaDia = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' });
 const citasDesdeFutura = (inm) => Boolean(inm.citas_desde && inm.citas_desde > hoyISO());
@@ -1069,7 +1074,7 @@ function inmuebleCard(inm) {
       <div class="v-prow-sub">${escape(inm.ciudad)}${inm.barrio ? ' · ' + escape(inm.barrio) : ''}${inm.habitaciones ? ' · ' + inm.habitaciones + ' hab.' : ''} · ${precio}</div>
       ${avisoUbicacion(inm)}
     </div>
-    <div class="v-prow-horario">${icon('clock-3')} ${esRentando(inm) ? '<strong>Rentando</strong> · ' : ''}${esRentando(inm) && inm.sin_aviso_arrendatario ? '<strong>Sin aviso al arrendatario</strong> · ' : ''}${esRentando(inm) && !tieneRestriccionHorario(inm) ? 'Horario completo de la empresa (sin restricción)' : escape(restriccionResumen(inm))} <button type="button" class="v-link" data-restriccion="${inm.id}">Editar</button></div>
+    <div class="v-prow-horario">${icon('clock-3')} ${esRentando(inm) ? '<strong>Rentando</strong> · ' : ''}${esRentando(inm) && inm.sin_aviso_arrendatario ? '<strong>Sin aviso al arrendatario</strong> · ' : ''}${esRentando(inm) && !tieneRestriccionHorario(inm) ? 'Horario completo de la empresa (sin restricción)' : escape(restriccionResumen(inm))} <button type="button" class="v-link" data-restriccion="${inm.id}">Editar</button>${tieneConfigVisita(inm) ? ` <button type="button" class="v-link" data-borrar-restriccion="${inm.id}" title="Quita días, horas, duración, horario por día y fecha de inicio de este inmueble">Restablecer horarios</button>` : ''}</div>
     <div class="v-prow-horario">${icon('calendar-days')} ${citasDesdeFutura(inm) ? `<strong>Se puede mostrar desde el ${escape(fechaDia(inm.citas_desde))}</strong> (antes no se agendan visitas)` : 'Se puede mostrar desde hoy'} <button type="button" class="v-link" data-restriccion="${inm.id}">${citasDesdeFutura(inm) ? 'Cambiar fecha' : 'Poner fecha de inicio'}</button></div>
     <div class="v-prow-asesor" title="${inm.asesor_comercializacion ? escape(inm.asesor_comercializacion) : 'Sin asesor asignado en Sedi'}">${inm.asesor_comercializacion ? escape(inm.asesor_comercializacion) : 'Sin asesor en Sedi'}</div>
     <div class="v-prow-actions">
@@ -1190,7 +1195,8 @@ function ordenarSlots(data) {
 }
 
 async function slotsDelDia(fecha) {
-  const { data, error } = await supabase.rpc('agenda_sugerir_horarios', {
+  // sql/140: versión para la agenda interna; a un asesor le devuelve solo su propia agenda (si el administrador lo permitió).
+  const { data, error } = await supabase.rpc('agenda_sugerir_horarios_asesor', {
     p_empresa_id: contexto.empresaId,
     p_inmueble_id: state.inmueble,
     p_fecha: fecha,
@@ -2509,7 +2515,7 @@ function adjuntarEventos(rootEl) {
     }
     if (b.dataset.borrarRestriccion) {
       const inmuebleId = b.dataset.borrarRestriccion;
-      if (!window.confirm('¿Borrar todas las restricciones de horario de este inmueble?')) return;
+      if (!window.confirm('¿Restablecer los horarios de visita de este inmueble? Se borran los días, las horas, la duración, el horario por día y la fecha de inicio; volverá a regir el horario normal de la empresa. Las franjas puntuales que haya abierto o bloqueado el arrendatario no se tocan.')) return;
       b.disabled = true;
       const { error } = await supabase.rpc('agenda_actualizar_restriccion_inmueble', {
         p_inmueble_id: inmuebleId,
@@ -2533,11 +2539,12 @@ function adjuntarEventos(rootEl) {
           fila.hora_visita_hasta = null;
           fila.duracion_visita_minutos = null;
           fila.citas_desde = null;
+          fila.horario_por_dia = null;
         }
       });
       state.restriccionId = null;
       state.errorRestriccion = '';
-      toast('Restricciones borradas.');
+      toast('Horarios de visita restablecidos.');
       renderInmuebles();
       return;
     }

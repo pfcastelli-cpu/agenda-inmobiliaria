@@ -65,6 +65,19 @@ Actualizado: 02-dic-2026. Detalle anterior: `docs/historico/ESTADO-2026-12-02-co
 - `sql/138-casos-pasar-a-sedi.sql` APLICADO el 3-dic (encola «crear» al marcar y los cambios de fechas/pago/responsable). La cola se pasa a Sedi a mano o con Claude en Chrome; de Sedi hacia acá no hay sincronización de casos (carga única del 28-nov).
 - 119/119 y build OK; pantalla probada solo con datos inventados.
 
+## 3-dic (noche): WhatsApp, citas prioritarias y correos (código LOCAL sin publicar; SQL 139 YA APLICADO en producción)
+- Publicado (commit 8a73104): IA se reactiva a los `reactivar_ia_minutos` (10), revisor solo corrige ortografía (`_shared/wa-revision.ts`) y botón «✨ Mejorar la redacción» (`whatsapp-redactar` modo `mejorar`).
+- SQL 139 aplicado: umbrales de «alto valor» = 4.000.000 arriendo / 1.000.000.000 venta (Administración) y esos inmuebles son PRIORITARIOS: visita de 1 h (si no cabe, 30 min), traslado fijo de 15 min en vez de por distancia, sin tramos de 15 min, horas aunque ya tengan cita ese día. Función `agenda_inmueble_prioritario`; cambia `agenda_slot_disponible` y `agenda_sugerir_horarios_portal_base`. 13 inmuebles disponibles son prioritarios hoy.
+- LOCAL sin publicar ni desplegar: enlace del aviso de molestia abre el chat exacto (`?vista=whatsapp&conv=`, `agenda-real.js` + `whatsapp-webhook`), voz del correo de cancelación (`notificar-cambio-cita`), «(visita de X min)» al elegir hora (`reservar.js`), texto de Administración.
+- Pruebas de citas hechas con datos `[PRUEBA]` (todas canceladas): choques, traslado, reagendar, cancelar por enlace del cliente, captación, y correos a cliente + propietario + arrendatario en inmueble Rentando (127).
+- El correo «Confirmación de su cita… #XXX» con «usted» NO sale de esta plataforma: es el sistema anterior (Apps Script/Calendar), aún activo.
+- Pendiente: pruebas con ChatGPT, revisión por perfiles, y luego push + desplegar `whatsapp-webhook` y `notificar-cambio-cita` (Felipe pidió publicar solo tras probar; Netlify casi sin créditos).
+
+## 4-dic: Luis Jiménez no veía horarios (código LOCAL sin publicar; `sql/140` YA APLICADO en producción)
+- Causa: `agenda_asesores` solo la lee un administrador (RLS) y las funciones de horarios/crear cita eran SECURITY INVOKER; para un asesor la lista de asesores llegaba vacía. Reproducido simulando su sesión.
+- `sql/140-agenda-propia-asesor.sql`: columna `permiso_asignar_citas` (planta = true), `agenda_validar_agenda_propia`, `agenda_sugerir_horarios_asesor` (la usa la agenda interna) y `agenda_crear_cita_interna` ahora SECURITY DEFINER con el permiso (un asesor solo se asigna a sí mismo). Admin/coordinador igual que antes.
+- Front: casilla en Administración > asesor; botón «Restablecer horarios» en cada inmueble (reusa `agenda_actualizar_restriccion_inmueble`, ya borra `horario_por_dia`). Build OK. Simulando la sesión de Luis ya salen horarios del inmueble 2. Falta publicar el front (push a main) y que Luis pruebe crear una cita real.
+
 ## Salida a producción
 - Paralelo con Calendar: solo va de Calendar a la plataforma. La copia horaria (`importarCitasCalendar`) es anónima, para informes, y NO bloquea horarios; `importarCitasAAgenda()` trae citas completas y no tiene activador. Si se mueve en la plataforma una cita importada, el importador la devuelve a la hora de Calendar. No quitar una ciudad de `CALENDARIOS` (cancelaría sus citas futuras importadas).
 - Plan y pruebas: `docs/PLAN-SALIDA-PRODUCCION.md`. Modo de pruebas de correo ACTIVO; WhatsApp en «pruebas»; Laura y Luisa sin acceso.
