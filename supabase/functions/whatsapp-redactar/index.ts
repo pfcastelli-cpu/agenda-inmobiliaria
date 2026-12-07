@@ -8,7 +8,7 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { armarPromptFijo } from '../_shared/bot-ia.ts';
 import { INFO_EMPRESA, PROMPT_REGLAS } from '../_shared/bot-prompt.ts';
-import { limitarReescritura } from '../_shared/wa-revision.ts';
+import { conservaSentido, corregirBasico, limitarReescritura } from '../_shared/wa-revision.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -66,7 +66,8 @@ const INSTRUCCIONES_MEJORAR = `
 ═══════════════════════════════
 MODO MEJORAR LA REDACCIÓN (el asesor lo pidió a propósito; esto anula la regla de «solo corregir»)
 ═══════════════════════════════
-Entrega en texto_sugerido una versión MEJOR REDACTADA del mensaje, conservando exactamente la intención, los datos, las cifras y los compromisos del asesor (no inventes nada):
+Entrega en texto_sugerido una versión MEJOR REDACTADA del mensaje. LO QUE EL ASESOR QUIERE DECIR NO SE TOCA: mismas ideas, mismos datos, cifras, fechas, horas, enlaces, nombres, compromisos y condiciones.
+NO agregues ideas, ofertas, disculpas, promesas, preguntas ni datos nuevos; NO quites ninguna idea; NO conviertas una pregunta en afirmación ni al revés; NO cambies un «no» por un «sí» ni suavices o endurezcas lo que se afirma o se niega; conserva el mismo número de ideas y un largo parecido. Solo cambia la forma (orden, conectores, cortesía, claridad):
 - Español formal, cordial y respetuoso (trato de «usted», sin coloquialismos como «ojo», «listo» o «parce»); frases cortas; lo más importante primero; UN solo siguiente paso claro al final. Sin jerga, sin relleno, sin mayúsculas sostenidas.
 - Piensa en lo que el cliente espera y siente en ese momento (duda, urgencia, desconfianza, emoción) y ajusta el tono con empatía breve y sincera. PROHIBIDO manipular: nada de falsa escasez, falsa urgencia, presión, culpa ni promesas para cerrar más rápido.
 - Sigue respetando todas las normas de la empresa y de la ley. «cambios» son 1 a 4 frases que explican qué mejoraste. Si el mensaje ya está muy bien redactado, devuélvelo igual.`;
@@ -169,7 +170,23 @@ Deno.serve(async (req) => {
     alertas: lista(r.alertas),
   };
   // En modo «mejorar» la reescritura es lo que se pidió; en modo normal solo se acepta corregir.
-  const limitada = mejorar ? { ...revisionIA, reescritura_descartada: false } : limitarReescritura(texto, revisionIA);
+  let limitada = mejorar ? { ...revisionIA, reescritura_descartada: false } : limitarReescritura(texto, revisionIA);
+  // Mejorar la redacción nunca puede cambiar lo que el asesor quiere decir: si cambia cifras, preguntas, negaciones o ideas, se descarta.
+  let mejoraDescartada = '';
+  if (mejorar && limitada.veredicto !== 'no_enviar') {
+    const sentido = conservaSentido(texto, limitada.texto_sugerido);
+    if (!sentido.ok) {
+      mejoraDescartada = sentido.motivo;
+      limitada = { ...limitada, texto_sugerido: texto, cambios: [`Se descartó la mejora porque ${sentido.motivo}; se conserva su mensaje.`], reescritura_descartada: true };
+    }
+  }
+  // Corrección mecánica obligatoria (mayúsculas, puntuación, espacios, punto final): no depende de lo que haga la IA.
+  const corregido = corregirBasico(limitada.texto_sugerido);
+  const necesitaCorreccion = corregirBasico(texto) !== texto.trim();
+  if (corregido !== limitada.texto_sugerido.trim()) {
+    limitada = { ...limitada, texto_sugerido: corregido, cambios: [...limitada.cambios, 'Mayúsculas y puntuación'].slice(0, 6) };
+  }
+  if (!mejorar && necesitaCorreccion) limitada = { ...limitada, errores_ortografia: true };
   return json({
     ok: true,
     veredicto: limitada.veredicto,
@@ -178,6 +195,7 @@ Deno.serve(async (req) => {
     cambios: limitada.cambios,
     alertas: limitada.alertas,
     reescritura_descartada: limitada.reescritura_descartada,
+    mejora_descartada: mejoraDescartada,
     lo_que_espera_el_cliente: String(r.lo_que_espera_el_cliente || '').slice(0, 300),
   });
 });

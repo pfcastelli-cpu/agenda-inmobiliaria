@@ -30,6 +30,49 @@ export function proporcionCambiada(original: string, sugerido: string): number {
 
 export const MAXIMO_CAMBIO = 0.25;
 
+// Corrección mecánica (no depende de la IA): mayúscula al empezar cada línea y después de punto, ? o !, espacios dobles, espacio antes de la
+// puntuación y punto final. Así un mensaje nunca sale «todo en minúscula y sin punto» aunque la IA se equivoque o no responda.
+const ESTRUCTURA_ESPECIAL = /(https?:\/\/|www\.|@|\.(co|com|net|org)\b)/i;
+export function corregirBasico(t: string): string {
+  const lineas = t.replace(/\r/g, '').split('\n').map((l) => l.replace(/[ \t]+/g, ' ').trim());
+  const mayus = (s: string) => s.replace(/^([¿¡"«(\-•*\s]*(?:\d+[.)]\s+)?)(\p{Ll})/u, (_m, pre: string, c: string) => pre + c.toUpperCase());
+  const arreglada = lineas.map((l) => {
+    if (!l) return l;
+    let s = l.replace(/ +([,.;:!?])/g, '$1').replace(/([.!?]) +(\p{Ll})/gu, (_m, p: string, c: string) => `${p} ${c.toUpperCase()}`);
+    s = mayus(s);
+    return s;
+  });
+  // Punto final solo en el último renglón con texto, si termina en letra o número y no es un enlace, correo o lista.
+  for (let i = arreglada.length - 1; i >= 0; i--) {
+    if (!arreglada[i]) continue;
+    const ultimo = arreglada[i].split(' ').pop() || '';
+    if (/[\p{L}\p{N}\)]$/u.test(arreglada[i]) && !ESTRUCTURA_ESPECIAL.test(ultimo) && !/^(\p{N}+[.)]|[-•*])$/u.test(arreglada[i])) arreglada[i] += '.';
+    break;
+  }
+  return arreglada.join('\n').trim();
+}
+
+// Seguro para «Mejorar la redacción»: la versión mejorada debe decir LO MISMO que el mensaje base. Si cambia cifras, enlaces, agrega o quita
+// preguntas o negaciones, pierde demasiadas ideas o se infla/encoge mucho, se descarta y se queda el mensaje corregido.
+const sinTildes = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const cifras = (t: string) => (t.match(/\d[\d.,:]*/g) || []).map((x) => x.replace(/\D/g, '')).filter(Boolean).sort().join('|');
+const enlaces = (t: string) => (t.match(/https?:\/\/\S+|www\.\S+/gi) || []).map((x) => x.replace(/[.,;)]+$/, '').toLowerCase()).sort().join('|');
+const tieneNegacion = (t: string) => /\b(no|nunca|jamas|ni|sin|tampoco)\b/.test(sinTildes(t));
+export function conservaSentido(base: string, mejora: string): { ok: boolean; motivo: string } {
+  if (cifras(base) !== cifras(mejora)) return { ok: false, motivo: 'cambiaba cifras, fechas u horas' };
+  if (enlaces(base) !== enlaces(mejora)) return { ok: false, motivo: 'cambiaba un enlace' };
+  if ((base.match(/\?/g) || []).length !== (mejora.match(/\?/g) || []).length) return { ok: false, motivo: 'cambiaba preguntas por afirmaciones (o al revés)' };
+  if (tieneNegacion(base) !== tieneNegacion(mejora)) return { ok: false, motivo: 'cambiaba una negación' };
+  if (mejora.length > base.length * 1.6 + 40 || mejora.length < base.length * 0.5) return { ok: false, motivo: 'agregaba o quitaba demasiado texto' };
+  const clave = palabras(base).filter((w) => w.length >= 5);
+  if (clave.length) {
+    const raices = palabras(mejora).map((w) => w.slice(0, 5));
+    const conservadas = clave.filter((w) => raices.includes(w.slice(0, 5))).length;
+    if (conservadas / clave.length < 0.6) return { ok: false, motivo: 'perdía ideas del mensaje original' };
+  }
+  return { ok: true, motivo: '' };
+}
+
 export interface Revision { veredicto: string; errores_ortografia: boolean; texto_sugerido: string; cambios: string[]; alertas: string[] }
 
 // Si la IA reescribió demasiado (y no es por un riesgo legal), se conserva el mensaje del asesor tal cual.

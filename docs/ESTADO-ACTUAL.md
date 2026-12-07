@@ -92,3 +92,10 @@ Actualizado: 02-dic-2026. Detalle anterior: `docs/historico/ESTADO-2026-12-02-co
 
 ## Reglas operativas
 - No aplicar SQL, desplegar, push ni borrar sin autorización de Felipe. Commits de solo SQL/docs/funciones con `[skip netlify]`.
+
+## 7-dic: WhatsApp (pendiente de desplegar/aplicar)
+- Error «non-2xx» al enviar: `whatsapp-enviar` responde 400 si el interruptor está en modo «anterior». Plantillas ahora muestran el mensaje real.
+- Ortografía: `corregirBasico` (mayúsculas, espacios, punto final) en `_shared/wa-revision.ts` y en `whatsapp-bandeja.js`; también con revisión IA apagada o caída.
+- «Mejorar la redacción»: `conservaSentido` descarta mejoras que cambien cifras, enlaces, preguntas, negaciones o ideas.
+- Tema resuelto: `whatsapp-webhook` limpia «Cliente molesto» al reabrir y la IA solo ve mensajes posteriores al último cierre. `sql/143` (aplicado) hace lo mismo al pulsar Resuelta.
+- 7-dic: `whatsapp-redactar` y `whatsapp-webhook` desplegadas y sql/143 aplicado. Falta push del front (whatsapp-bandeja.js).

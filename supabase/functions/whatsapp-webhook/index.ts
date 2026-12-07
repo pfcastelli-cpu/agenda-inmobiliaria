@@ -184,11 +184,15 @@ async function procesarEntrante(e: EntranteWA) {
   const guardado = await guardarEntrante(e, emp.empresaId, emp.cfgWA);
   if (!guardado) return;
   let conv = guardado.conv;
+  let reabierta = false;
   // Si estaba resuelta y el cliente vuelve a escribir, se reabre sola.
   if (conv.estado === 'cerrada') {
     const reabre = conv.ia_activa ? 'ia' : 'humano';
-    await admin.from('agenda_wa_conversaciones').update({ estado: reabre, resuelta_en: null, resuelta_por: null, nota_cierre: null, requiere_atencion: !conv.ia_activa }).eq('id', conv.id);
-    conv = { ...conv, estado: reabre };
+    // El tema anterior ya estaba resuelto: la molestia de esa charla no se arrastra (si el cliente vuelve molesto, se detecta de nuevo abajo).
+    const eraMolestia = String(conv.motivo_pausa || '').startsWith(PREFIJO_MOLESTIA);
+    await admin.from('agenda_wa_conversaciones').update({ estado: reabre, resuelta_en: null, resuelta_por: null, nota_cierre: null, requiere_atencion: !conv.ia_activa, ...(eraMolestia ? { motivo_pausa: null } : {}) }).eq('id', conv.id);
+    conv = { ...conv, estado: reabre, ...(eraMolestia ? { motivo_pausa: null } : {}) };
+    reabierta = true;
   }
   // Etiquetado básico por palabras (también cuando atiende el bot anterior y la IA nueva no corre): perfil e inmueble.
   await etiquetarPorPalabras(emp.empresaId, conv, e.texto);
@@ -244,8 +248,14 @@ async function procesarEntrante(e: EntranteWA) {
   // Aviso de molestia pendiente: la respuesta de la IA no lo borra ni lo da por leído.
   const molesto = !!fresca.requiere_atencion && String(fresca.motivo_pausa || '').startsWith(PREFIJO_MOLESTIA);
 
-  const { data: filas } = await admin.from('agenda_wa_mensajes').select('direccion, origen, tipo, texto, creado_en')
-    .eq('conversacion_id', conv.id).neq('tipo', 'evento').order('creado_en', { ascending: false }).limit(24);
+  // Solo cuenta lo posterior al último «marcada como resuelta»: lo anterior es un tema cerrado y no debe contagiar el ánimo ni el contexto.
+  const { data: cierre } = await admin.from('agenda_wa_mensajes').select('creado_en').eq('conversacion_id', conv.id).eq('tipo', 'evento')
+    .like('texto', 'Conversación marcada como resuelta%').order('creado_en', { ascending: false }).limit(1).maybeSingle();
+  let consultaHist = admin.from('agenda_wa_mensajes').select('direccion, origen, tipo, texto, creado_en')
+    .eq('conversacion_id', conv.id).neq('tipo', 'evento');
+  if (cierre?.creado_en) consultaHist = consultaHist.gt('creado_en', cierre.creado_en);
+  const { data: filas } = await consultaHist.order('creado_en', { ascending: false }).limit(24);
+  const hayTemaCerrado = !!cierre?.creado_en || reabierta;
   const historial: MensajeHist[] = (filas || []).reverse().filter((m: Fila) => m.texto).map((m: Fila) => ({
     rol: m.direccion === 'entrada' ? 'user' : 'assistant',
     texto: m.origen === 'asesor' ? `[Un asesor humano escribió]: ${m.texto}` : m.texto,
@@ -259,7 +269,10 @@ async function procesarEntrante(e: EntranteWA) {
   // Si le escribimos primero (plantilla), el historial que ve la IA empieza en la respuesta del cliente: se le cuenta qué le enviamos.
   const previos: string[] = [];
   for (const m of historial) { if (m.rol !== 'assistant') break; previos.push(m.texto); }
-  const contextoPrevio = previos.length ? `MENSAJE QUE LE ENVIAMOS PRIMERO A ESTE CLIENTE (está respondiendo a esto):\n${previos.join('\n').slice(0, 1500)}` : '';
+  const contextoPrevio = [
+    previos.length ? `MENSAJE QUE LE ENVIAMOS PRIMERO A ESTE CLIENTE (está respondiendo a esto):\n${previos.join('\n').slice(0, 1500)}` : '',
+    hayTemaCerrado ? 'NOTA: esta persona ya había escrito antes y ese tema quedó RESUELTO y cerrado por el equipo. No asumas que sigue molesta ni retomes ese tema: atiende solo lo que escribe ahora.' : '',
+  ].filter(Boolean).join('\n');
   const ia = await responderConIA({
     admin, empresaId: emp.empresaId, cfgWA: emp.cfgWA, cfgEmpresa: emp.cfgEmpresa, slug: emp.slug, historial,
     cliente: { nombre: conv.nombre || e.nombre, telefono: e.telefono },

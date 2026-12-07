@@ -30,6 +30,21 @@ const etiquetaDia = (iso) => {
 const fechaLista = (iso) => (diaClave(iso) === diaClave(new Date().toISOString()) ? horaCorta(iso) : etiquetaDia(iso) === 'Ayer' ? 'Ayer' : new Date(iso).toLocaleDateString('es-CO', { ...zona, day: 'numeric', month: 'short' }));
 const dentroDe24h = (iso) => !!iso && Date.now() - new Date(iso).getTime() < 24 * 3600 * 1000;
 const mensajeError = (e, d) => String(e?.message || d);
+// Corrección mecánica (misma que hace la función whatsapp-redactar) para cuando la IA no revisa: mayúsculas, espacios, puntuación y punto final.
+const corregirBasico = (t) => {
+  const lineas = String(t).replace(/\r/g, '').split('\n').map((l) => l.replace(/[ \t]+/g, ' ').trim());
+  const arreglada = lineas.map((l) => (l
+    ? l.replace(/ +([,.;:!?])/g, '$1').replace(/([.!?]) +(\p{Ll})/gu, (_m, p, c) => `${p} ${c.toUpperCase()}`)
+      .replace(/^([¿¡"«(\-•*\s]*(?:\d+[.)]\s+)?)(\p{Ll})/u, (_m, pre, c) => pre + c.toUpperCase())
+    : l));
+  for (let i = arreglada.length - 1; i >= 0; i--) {
+    if (!arreglada[i]) continue;
+    const ultimo = arreglada[i].split(' ').pop() || '';
+    if (/[\p{L}\p{N})]$/u.test(arreglada[i]) && !/(https?:\/\/|www\.|@|\.(co|com|net|org)\b)/i.test(ultimo) && !/^(\p{N}+[.)]|[-•*])$/u.test(arreglada[i])) arreglada[i] += '.';
+    break;
+  }
+  return arreglada.join('\n').trim();
+};
 const iniciales = (c) => {
   const n = String(c.nombre || '').trim();
   if (!n) return '#';
@@ -475,7 +490,7 @@ export async function renderWhatsapp({ el, supabase, empresaId, escape, toast, p
       if (e || !r?.ok) {
         // Si la revisión falla no se bloquea el trabajo: se avisa y se deja enviar.
         panelRev.innerHTML = `<p class="wa-rev-carga">No se pudo revisar con la IA (${esc(r?.error || mensajeError(e, 'sin conexión'))}).</p>
-          <div class="wa-rev-acc"><button type="button" class="wa-rev-btn" data-r="mio">Enviar mi mensaje</button><button type="button" class="wa-rev-btn wa-sec" data-r="cerrar">Seguir editando</button></div>`;
+          <div class="wa-rev-acc"><button type="button" class="wa-rev-btn" data-r="mio">Enviar con corrección básica</button><button type="button" class="wa-rev-btn wa-sec" data-r="cerrar">Seguir editando</button></div>`;
       } else {
         const igual = r.texto_sugerido.trim() === texto.trim();
         panelRev.className = `wa-revision wa-rev-${r.veredicto}`;
@@ -502,6 +517,7 @@ export async function renderWhatsapp({ el, supabase, empresaId, escape, toast, p
           } catch (e) { m = { ok: false, error: mensajeError(e, 'sin conexión') }; }
           btn.disabled = false;
           if (!m?.ok) { caja.innerHTML = `<p class="wa-rev-carga">No se pudo mejorar la redacción (${esc(m?.error || 'sin conexión')}).</p>`; return; }
+          if (m.mejora_descartada) { caja.innerHTML = `<p class="wa-rev-carga">La mejora se descartó porque ${esc(m.mejora_descartada)}. Se conserva su mensaje tal como está.</p>`; return; }
           if (m.texto_sugerido.trim() === base) { caja.innerHTML = '<p class="wa-rev-carga">La IA considera que el mensaje ya está bien redactado.</p>'; return; }
           caja.innerHTML = `<div class="wa-rev-tit">✨ Mejora de redacción (sugerencia)</div>
             ${m.alertas?.length ? `<ul class="wa-rev-alertas">${m.alertas.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}
@@ -520,13 +536,14 @@ export async function renderWhatsapp({ el, supabase, empresaId, escape, toast, p
         });
       }
       panelRev.querySelector('[data-r=cerrar]')?.addEventListener('click', () => { cerrarPanel(); hilo.querySelector('#wa-texto')?.focus(); });
-      if (!r?.ok) panelRev.querySelector('[data-r=mio]')?.addEventListener('click', () => enviarTexto(texto));
+      if (!r?.ok) panelRev.querySelector('[data-r=mio]')?.addEventListener('click', () => enviarTexto(corregirBasico(texto)));
     };
     hilo.querySelector('#wa-form')?.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const texto = hilo.querySelector('#wa-texto').value.trim();
       if (!texto) return;
-      if (st.cfg.revisar_mensajes_asesor === false) { await enviarTexto(texto); return; }
+      // Con la revisión de la IA apagada igual se corrigen mayúsculas, espacios y puntuación antes de enviar.
+      if (st.cfg.revisar_mensajes_asesor === false) { await enviarTexto(corregirBasico(texto)); return; }
       await revisar(texto);
     });
     const sel = hilo.querySelector('#wa-plant');
@@ -542,7 +559,7 @@ export async function renderWhatsapp({ el, supabase, empresaId, escape, toast, p
         const parametros = [...hilo.querySelectorAll('.wa-par')].map((i) => i.value.trim());
         if (parametros.some((x) => !x)) return toast?.('Completa los valores de la plantilla.');
         const { data: r, error: e } = await supabase.functions.invoke('whatsapp-enviar', { body: { conversacion_id: conv.id, plantilla: { nombre: p.nombre, parametros } } });
-        if (e || r?.ok === false) return toast?.(r?.error || mensajeError(e, 'No se pudo enviar la plantilla.'));
+        if (e || r?.ok === false) return fallo(e, r?.error || 'No se pudo enviar la plantilla.');
         toast?.('Plantilla enviada.'); await cargarLista(); await cargarHilo(true);
       });
     }
