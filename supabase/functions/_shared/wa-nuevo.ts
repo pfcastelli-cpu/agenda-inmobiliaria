@@ -54,7 +54,8 @@ export async function escribirANumeroNuevo(p: { admin: Cli; yo: Cli; usuario: Fi
     convId = data.id;
   }
   const base = { conversacion_id: convId, empresa_id: empresaId, direccion: 'salida', autor_id: p.usuario.id, autor_nombre: autor };
-  await p.admin.from('agenda_wa_mensajes').insert({ ...base, wa_id: envio.wa_id || null, origen: 'asesor', tipo: 'template', texto, estado_envio: 'enviado' });
+  const { error: registro } = await p.admin.from('agenda_wa_mensajes').insert({ ...base, wa_id: envio.wa_id || null, origen: 'asesor', tipo: 'template', texto, estado_envio: 'enviado' });
+  if (registro) return mal('Meta aceptó la plantilla, pero no se guardó en el chat. No la reenvíes. Avisa a soporte.', 500);
   await p.admin.from('agenda_wa_mensajes').insert({ ...base, origen: 'sistema', tipo: 'evento', texto: `${autor} escribió primero con la plantilla «${def.nombre}» y confirmó que la persona autorizó el contacto.` });
   return { status: 200, cuerpo: { ok: true, conversacion_id: convId } };
 }

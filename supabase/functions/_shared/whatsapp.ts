@@ -1,3 +1,4 @@
+import { motivoEntrega } from './wa-entrega.ts';
 // Canal de WhatsApp (API de Meta): firma del webhook, lectura de mensajes entrantes y envío de texto/plantillas.
 // Secretos de las Edge Functions (nunca en la base ni en el navegador): WHATSAPP_TOKEN, WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN.
 const GRAPH = 'https://graph.facebook.com/v21.0';
@@ -87,7 +88,8 @@ async function publicar(phoneNumberId: string, cuerpo: Record<string, unknown>):
       body: JSON.stringify({ messaging_product: 'whatsapp', ...cuerpo }),
     });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) return { ok: false, status: r.status, error: String(j?.error?.message || `Meta respondió ${r.status}`) };
+    if (!r.ok) return { ok: false, status: r.status, error: j?.error?.code ? motivoEntrega(j.error, cuerpo.type === 'template') : String(j?.error?.message || `Meta respondió ${r.status}`) };
+    if (cuerpo.type && !j?.messages?.[0]?.id) return { ok: false, error: 'Meta no confirmó el envío. Verifica la conversación antes de reintentar.' };
     return { ok: true, wa_id: j?.messages?.[0]?.id };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };

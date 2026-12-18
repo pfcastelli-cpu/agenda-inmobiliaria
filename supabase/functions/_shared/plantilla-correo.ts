@@ -24,7 +24,7 @@ const colores = (marca: MarcaCorreo, variante: BotonCorreo['variante'] = 'princi
 };
 
 export function botonCorreo(marca: MarcaCorreo, boton: BotonCorreo): string {
-  if (!/^https:\/\//i.test(boton.url) && !/^tel:\+?[0-9]+$/.test(boton.url) && !/^mailto:/i.test(boton.url)) return '';
+  if (!/^https:\/\//i.test(boton.url) && !/^tel:\+?[0-9]+$/.test(boton.url) && !/^mailto:/i.test(boton.url) && !/^webcal:\/\/[a-z0-9.-]+\/functions\/v1\/calendario-ics\?t=[a-f0-9]{16,64}$/.test(boton.url)) return '';
   return `<a href="${esc(boton.url)}" target="_blank" style="display:block;width:100%;max-width:260px;box-sizing:border-box;padding:14px 20px;margin:8px auto;border-radius:999px;text-align:center;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.25;font-weight:700;text-decoration:none;${colores(marca, boton.variante)}">${esc(textoBoton(boton))}</a>`;
 }
 

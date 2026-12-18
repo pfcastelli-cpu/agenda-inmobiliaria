@@ -73,7 +73,11 @@ export function iniciarPresenciaWhatsapp({ supabase, empresaId, vistaActual, irA
   let primera = true;
   let ultimoSonido = 0;
 
-  const latido = () => { supabase.rpc('agenda_wa_latido', { p_empresa_id: empresaId }).then(() => {}, () => {}); };
+  const latido = async () => {
+    if (navigator.onLine === false) return;
+    try { await supabase.rpc('agenda_wa_latido', { p_empresa_id: empresaId }); }
+    catch { /* Se recupera en el próximo latido. */ }
+  };
   latido();
   temporizadores.push(setInterval(latido, LATIDO_MS));
   window.addEventListener('pagehide', () => { try { supabase.rpc('agenda_wa_salir', { p_empresa_id: empresaId }); } catch { /* sin conexión */ } });

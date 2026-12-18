@@ -1,3 +1,4 @@
+import { destinoPermitido } from '../_shared/wa-plantilla.ts';
 // Edge Function: whatsapp-enviar (exige sesión: verify_jwt activo).
 // Un asesor escribe al cliente DESDE la plataforma. Requiere el permiso «whatsapp.responder».
 //   { conversacion_id, texto }                                   → mensaje libre (solo dentro de las 24 h desde el último mensaje del cliente)
@@ -48,9 +49,12 @@ Deno.serve(async (req) => {
   const { data: visible } = await yo.rpc('agenda_wa_puede_ver_conv', { p_conv: conv.id });
   if (visible !== true) return json({ ok: false, error: 'Esta conversación no está asignada a ti.' }, 403);
 
-  const { data: cfg } = await admin.from('agenda_whatsapp_config').select('phone_number_id, modo, plantillas, enlaces_base').eq('empresa_id', conv.empresa_id).maybeSingle();
+  const { data: cfg } = await admin.from('agenda_whatsapp_config').select('phone_number_id, modo, plantillas, enlaces_base, numeros_prueba, numeros_bloqueados').eq('empresa_id', conv.empresa_id).maybeSingle();
   if (!cfg?.phone_number_id) return json({ ok: false, error: 'Falta configurar el número de WhatsApp.' }, 400);
   if (cfg.modo === 'anterior') return json({ ok: false, error: 'El bot nuevo está apagado (modo anterior). Enciende «observador», «pruebas» o «nuevo» para escribir desde aquí.' }, 400);
+
+  const permisoEnvio = destinoPermitido(cfg, conv.telefono);
+  if (permisoEnvio !== true) return json({ ok: false, error: permisoEnvio }, 409);
 
   const { data: asesor } = await admin.from('agenda_asesores').select('id, nombre').eq('empresa_id', conv.empresa_id).eq('usuario_id', usuario.id).eq('activo', true).limit(1).maybeSingle();
   const autorNombre = asesor?.nombre || usuario.email || 'Asesor';
@@ -149,11 +153,13 @@ Deno.serve(async (req) => {
     envio = await enviarTexto(cfg.phone_number_id, conv.telefono, textoGuardar);
   }
 
-  await admin.from('agenda_wa_mensajes').insert({
+  const { error: errorRegistro } = await admin.from('agenda_wa_mensajes').insert({
     conversacion_id: conv.id, empresa_id: conv.empresa_id, wa_id: envio.wa_id || null, direccion: 'salida', origen: 'asesor', tipo: body.plantilla?.nombre ? 'template' : 'text',
     texto: textoGuardar, estado_envio: envio.ok ? 'enviado' : 'fallido', error: envio.ok ? null : envio.error || 'No se pudo enviar', autor_id: usuario.id, autor_nombre: autorNombre,
   });
-  const cambios: Record<string, unknown> = { ultimo_texto: textoGuardar.slice(0, 200), ultimo_en: new Date().toISOString(), sin_leer: 0, requiere_atencion: false };
+  if (errorRegistro && envio.ok) return json({ ok: false, error: 'Meta aceptó el mensaje, pero no se guardó en el chat. No lo reenvíes. Avisa a soporte.' }, 500);
+  const cambios: Record<string, unknown> = { ultimo_texto: textoGuardar.slice(0, 200), ultimo_en: new Date().toISOString(), sin_leer: 0, requiere_atencion: !envio.ok };
+  if (!envio.ok) cambios.motivo_pausa = envio.error || 'No se entregó el mensaje.';
   // Los enlaces rápidos (consignar, agendar visita) son un recurso: no sacan a la IA de la conversación.
   if (envio.ok && body.pausar_ia !== false && !sigueIA && !body.enlace?.tipo && conv.ia_activa) {
     Object.assign(cambios, { ia_activa: false, estado: 'humano', motivo_pausa: `Atiende ${autorNombre}`, pausada_en: new Date().toISOString(), asesor_id: asesor?.id ?? conv.asesor_id });

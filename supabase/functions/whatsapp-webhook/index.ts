@@ -1,3 +1,4 @@
+import { cambioEntrega } from '../_shared/wa-entrega.ts';
 // Edge Function: whatsapp-webhook (PÚBLICA: se despliega con --no-verify-jwt; la credencial es la firma de Meta o el secreto del reenvío).
 // Recibe los mensajes de WhatsApp, los guarda en la bandeja de la plataforma y, según el interruptor de la empresa
 // (agenda_whatsapp_config.modo), responde con Claude:
@@ -333,19 +334,30 @@ async function guardarDelBotAnterior(b: Fila) {
 // Avisos de entrega de Meta: si un mensaje que la plataforma envió NO se entregó (ej. pasaron 24 h), se marca en rojo y la conversación pide atención.
 // deno-lint-ignore no-explicit-any
 async function procesarEstados(payload: any) {
-  // deno-lint-ignore no-explicit-any
-  const estados: any[] = (payload?.entry || []).flatMap((e: any) => (e?.changes || []).flatMap((c: any) => c?.value?.statuses || []));
-  for (const s of estados) {
-    if (s?.status !== 'failed' || !s?.id) continue;
-    const er = (s.errors || [])[0] || {};
-    const motivo = er.code === 131047 || er.code === 131049
-      ? 'No se entregó: pasaron más de 24 horas desde el último mensaje del cliente. Usa una plantilla aprobada.'
-      : er.code === 131026 ? 'No se entregó: el número no tiene WhatsApp o no puede recibir el mensaje.'
-      : `No se entregó: ${String(er.error_data?.details || er.message || er.title || 'WhatsApp no pudo entregarlo').slice(0, 200)}`;
-    const { data: m } = await admin.from('agenda_wa_mensajes').select('id, conversacion_id, direccion').eq('wa_id', String(s.id)).maybeSingle();
-    if (!m || m.direccion !== 'salida') continue;
-    await admin.from('agenda_wa_mensajes').update({ estado_envio: 'fallido', error: motivo }).eq('id', m.id);
-    await admin.from('agenda_wa_conversaciones').update({ requiere_atencion: true, motivo_pausa: motivo }).eq('id', m.conversacion_id);
+  for (const entrada of payload?.entry || []) for (const cambio of entrada?.changes || []) {
+    const { metadata, statuses } = cambio?.value || {};
+    if (!metadata?.phone_number_id || !statuses?.length) continue;
+    const { data: cfg } = await admin.from('agenda_whatsapp_config').select('empresa_id')
+      .eq('phone_number_id', String(metadata.phone_number_id)).maybeSingle();
+    if (!cfg) continue;
+    for (const s of statuses) {
+      if (!s?.id || !['failed','delivered','read'].includes(s.status)) continue;
+      const { data: m } = await admin.from('agenda_wa_mensajes').select('id, conversacion_id, tipo, estado_envio')
+        .eq('empresa_id', cfg.empresa_id).eq('direccion','salida').eq('wa_id', String(s.id)).maybeSingle();
+      if (!m) continue;
+      const datos = cambioEntrega(m.estado_envio, s.status, s.errors?.[0], m.tipo === 'template');
+      if (!datos) continue;
+      const permitidos = s.status === 'read' ? ['enviado','entregado'] : ['enviado'];
+      const { data: guardado, error } = await admin.from('agenda_wa_mensajes').update(datos)
+        .eq('empresa_id', cfg.empresa_id).eq('id', m.id).in('estado_envio', permitidos).select('id').maybeSingle();
+      if (error) throw error;
+      if (guardado && datos.error) {
+        const { error: alerta } = await admin.from('agenda_wa_conversaciones')
+          .update({ requiere_atencion: true, motivo_pausa: datos.error })
+          .eq('empresa_id', cfg.empresa_id).eq('id', m.conversacion_id);
+        if (alerta) throw alerta;
+      }
+    }
   }
 }
 

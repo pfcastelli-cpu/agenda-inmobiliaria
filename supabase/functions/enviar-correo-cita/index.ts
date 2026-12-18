@@ -1,3 +1,4 @@
+import { buzonPruebas } from '../_shared/destino-cita.ts';
 // Edge Function: enviar-correo-cita
 // Envía el correo de confirmación de una cita de cliente (visita_cliente).
 // Se puede llamar sin sesión (la usa tanto la página pública de reserva como
@@ -263,6 +264,8 @@ Deno.serve(async (req) => {
   const marca = marcaCorreo(config);
 
   const modoPruebas = config?.correo_modo_pruebas !== false;
+  const buzon = buzonPruebas(config?.correo_pruebas_destino);
+  if (modoPruebas && !buzon) return json({ ok: false, error: 'Configura un único correo de pruebas válido. No se envió el aviso.' }, 409);
 
   if (!config?.correo_smtp_host || !config?.correo_smtp_password_secret_id) {
     await registrarLog(admin, {
@@ -329,7 +332,7 @@ Deno.serve(async (req) => {
   direccion = limpiarDireccion(direccion);
 
   const destinatarioReal = cita.cliente_email;
-  const destinatarioEnvio = modoPruebas ? config.correo_pruebas_destino || destinatarioReal : destinatarioReal;
+  const destinatarioEnvio = modoPruebas ? buzon : destinatarioReal;
 
   const fechaTexto = formatearFecha(cita.fecha);
   const horaTexto = formatearHora(cita.hora_inicio.slice(0, 5));

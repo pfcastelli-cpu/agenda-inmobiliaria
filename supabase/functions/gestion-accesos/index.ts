@@ -1,3 +1,4 @@
+import { destinoAcceso } from '../_shared/destino-acceso.ts';
 // Edge Function: gestion-accesos
 // Crea/gestiona el acceso (login) de miembros de una empresa, sin exponer
 // la service_role key al navegador. Solo administradores de la empresa
@@ -29,6 +30,7 @@ function json(cuerpo: unknown, status = 200) {
   });
 }
 
+import { suscripcion } from '../_shared/agenda-asesor.ts';
 const ROLES_VALIDOS = ['administrador', 'coordinador', 'asesor'];
 
 function escaparHtml(valor: string | null | undefined): string {
@@ -41,14 +43,13 @@ function escaparHtml(valor: string | null | undefined): string {
     .replace(/'/g, '&#39;');
 }
 
-// Envía el correo con el enlace de un solo uso. Respeta el modo de pruebas de la empresa
-// (va a correo_pruebas_destino con un aviso) y deja registro en agenda_correos_log
+// En Patrimonios se envía al empleado activo. Deja registro en agenda_correos_log
 // (tipo 'interno'; detalle_error = 'acceso:<usuario>' en los envíos buenos, que sirve de
 // marca para limitar los reintentos de "Olvidé mi contraseña").
 async function enviarCorreoAcceso(
   admin: ReturnType<typeof createClient>,
   empresaId: string,
-  o: { usuarioId: string; correo: string; nombre: string; asunto: string; titulo: string; texto: string; boton: string; enlace: string },
+  o: { usuarioId: string; correo: string; nombre: string; asunto: string; titulo: string; texto: string; boton: string; enlace: string; soloCalendario?: boolean; sinCalendario?: boolean },
 ): Promise<{ enviado: boolean; motivo?: string }> {
   const { data: config } = await admin
     .from('agenda_configuracion')
@@ -64,15 +65,21 @@ async function enviarCorreoAcceso(
   const { data: password } = await admin.rpc('agenda_obtener_password_correo', { p_empresa_id: empresaId });
   if (!password) return { enviado: false, motivo: 'Falta guardar la contraseña SMTP del correo de la empresa.' };
 
-  const modoPruebas = config.correo_modo_pruebas !== false;
-  const destino = modoPruebas ? config.correo_pruebas_destino || o.correo : o.correo;
+  const entrega = destinoAcceso(config, o.correo);
+  if (!entrega) return { enviado:false, motivo:'Revisa el destinatario del correo de acceso.' };
+  const { destino, modoPruebas } = entrega;
+  const { data: ficha } = o.sinCalendario ? { data:null } : await admin.from('agenda_asesores')
+    .select('calendario_token').eq('empresa_id',empresaId).eq('usuario_id',o.usuarioId).eq('activo',true).maybeSingle();
+  const cal = ficha?.calendario_token ? suscripcion(SUPABASE_URL,ficha.calendario_token) : null;
+  if (o.soloCalendario && !cal) return { enviado:false, motivo:'Falta el calendario personal activo.' };
   const remitente = config.correo_remitente_nombre || config.nombre_comercial || 'Agenda de citas';
   const html = correoBase(marca, {
     titulo: o.titulo,
     tema: 'acceso',
     preheader: o.texto,
-    cuerpo: `<p style="margin:0">Hola ${escaparHtml(o.nombre)}, ${escaparHtml(o.texto)}</p><p style="margin:14px 0 0;font-size:13px;color:#63707a">El enlace es de un solo uso. Si no lo pediste, ignora este correo.</p>`,
-    botones: [{ texto: o.boton, url: o.enlace }],
+    cuerpo: `<p style="margin:0">Hola ${escaparHtml(o.nombre)}, ${escaparHtml(o.texto)}</p>${o.soloCalendario ? '' : '<p>El enlace de contraseña es de un solo uso.</p>'}${cal ? '<p>En tu iPhone, pulsa «Suscribirme a mi calendario» y confirma una sola vez. Activa las alertas del calendario y revisa los cambios recientes en la plataforma.</p>' : ''}`,
+    botones: [...(o.soloCalendario ? [] : [{ texto: o.boton, url: o.enlace }]), ...(cal ? [cal.boton] : [])],
+    despues: cal ? `Si el botón no abre Calendario, mantén pulsado <a href="${escaparHtml(cal.url)}">este enlace privado</a> y cópialo. En Calendario, abre Calendarios, Agregar calendario y Agregar calendario de suscripción. Pega el enlace. No lo compartas. Si ves citas duplicadas, oculta el calendario anterior tras verificar el nuevo. Para cambios recientes, consulta la plataforma.` : '',
     modoPruebas,
     destinatarioReal: o.correo,
   });
@@ -126,7 +133,7 @@ async function enviarCorreoAcceso(
       subject: o.asunto,
       html,
     });
-    await registrar('enviado', 'acceso:' + o.usuarioId);
+    await registrar('enviado', (o.soloCalendario ? 'calendario:' : 'acceso:') + o.usuarioId);
     return { enviado: true };
   } catch (e) {
     const detalle = e instanceof Error ? e.message : String(e);
@@ -184,6 +191,20 @@ Deno.serve(async (req) => {
   };
 
   try {
+    if (accion === 'calendario_asesor') {
+      const { data: ficha } = await admin.from('agenda_asesores').select('nombre,usuario_id')
+        .eq('empresa_id',empresaId).eq('id',String(body.asesor_id || '')).eq('activo',true).maybeSingle();
+      if (!ficha?.usuario_id) return json({ok:false,error:'Primero vincula el acceso del asesor.'});
+      const { data: miembro } = await admin.from('agenda_miembros').select('usuario_id')
+        .eq('empresa_id',empresaId).eq('usuario_id',ficha.usuario_id).eq('activo',true).maybeSingle();
+      if (!miembro) return json({ok:false,error:'El acceso no está activo.'});
+      const { data: cuenta } = await admin.auth.admin.getUserById(miembro.usuario_id);
+      if (!cuenta?.user?.email) return json({ok:false,error:'Falta el correo de acceso.'});
+      const r = await enviarCorreoAcceso(admin,empresaId,{usuarioId:miembro.usuario_id,correo:cuenta.user.email,
+        nombre:ficha.nombre,asunto:'Tu calendario personal de citas',titulo:'Tu agenda en el iPhone',
+        texto:'suscríbete para consultar tus citas en el teléfono.',boton:'',enlace:'',soloCalendario:true});
+      return json({ok:r.enviado,error:r.motivo});
+    }
     if (accion === 'listar') {
       const { data: miembros, error } = await admin
         .from('agenda_miembros')
@@ -319,7 +340,7 @@ Deno.serve(async (req) => {
         if (errorVinculo) avisoVinculo = 'El acceso se creó pero no se pudo vincular con la ficha del asesor: ' + errorVinculo.message;
       }
 
-      if (enlaceInvitacion) {
+      if (enlaceInvitacion || (asesorId && !avisoVinculo)) {
         const envio = await enviarCorreoAcceso(admin, empresaId, {
           usuarioId,
           correo,
@@ -328,7 +349,9 @@ Deno.serve(async (req) => {
           titulo: 'Crea tu contraseña',
           texto: 'te dieron acceso a la agenda de citas. Pulsa el botón para elegir tu contraseña y entrar.',
           boton: '🔑 Crear mi contraseña',
-          enlace: enlaceInvitacion,
+          enlace: enlaceInvitacion || '',
+          ...(!enlaceInvitacion ? { soloCalendario:true,asunto:'Tu calendario personal de citas',
+            titulo:'Tu agenda en el iPhone',texto:'ya tienes acceso a la agenda. Configura tu calendario personal.' } : {}),
         });
         if (!envio.enviado) {
           return json({
@@ -340,7 +363,7 @@ Deno.serve(async (req) => {
         }
       }
 
-      return json({ ok: true, usuario_id: usuarioId, correo_enviado: Boolean(enlaceInvitacion), ...(avisoVinculo ? { aviso: avisoVinculo } : {}) });
+      return json({ ok: true, usuario_id: usuarioId, correo_enviado: Boolean(enlaceInvitacion || (asesorId && !avisoVinculo)), ...(avisoVinculo ? { aviso: avisoVinculo } : {}) });
     }
 
     if (accion === 'vincular_asesor') {
@@ -399,7 +422,7 @@ Deno.serve(async (req) => {
       const redirectTo = body.redirect_to ? String(body.redirect_to) : undefined;
       const { data: destino } = await admin
         .from('agenda_miembros')
-        .select('usuario_id, nombre')
+        .select('usuario_id, nombre').eq('activo', true)
         .eq('empresa_id', empresaId)
         .eq('usuario_id', usuarioId)
         .maybeSingle();
@@ -432,7 +455,7 @@ Deno.serve(async (req) => {
           ? 'pulsa el botón para elegir una contraseña nueva.'
           : 'te dieron acceso a la agenda de citas. Pulsa el botón para elegir tu contraseña y entrar.',
         boton: esRecuperacion ? '🔑 Elegir contraseña nueva' : 'Crear mi contraseña',
-        enlace,
+        enlace, sinCalendario: esRecuperacion && Boolean(u.user.last_sign_in_at),
       });
       if (!envio.enviado) return json({ ok: false, error: envio.motivo || 'No se pudo enviar el correo.' }, 502);
       return json({ ok: true });

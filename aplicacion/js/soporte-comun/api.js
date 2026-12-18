@@ -5,8 +5,12 @@ import { limpiarError } from './formato.js';
 
 export function crearApiSoporte(supabase) {
   const rpc = async (nombre, params) => {
-    const { data, error } = await supabase.rpc(nombre, params);
-    return { data: error ? null : data, error: error ? limpiarError(error.message) : null };
+    try {
+      const { data, error } = await supabase.rpc(nombre, params);
+      return { data: error ? null : data, error: error ? limpiarError(error.message) : null };
+    } catch {
+      return { data: null, error: 'No se pudo confirmar la operación. Revisa la conexión y el estado del caso antes de repetirla.' };
+    }
   };
   return {
     crear: (empresaId, borrador, pagina) => rpc('agenda_ticket_crear', { p_empresa_id: empresaId, p_tipo: borrador.tipo, p_titulo: borrador.titulo, p_descripcion: borrador.descripcion, p_pagina: pagina || '', p_prioridad: borrador.prioridad || 'normal' }),

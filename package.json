@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "laboratorio": "node laboratorio/servidor.mjs",
+    "ensayo": "node --test laboratorio/*.test.mjs tests/fallos.test.mjs tests/puente-calendar.test.mjs tests/sincronizador-calendar.test.mjs tests/captacion-horarios.test.mjs tests/importar-y-anuncios.test.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "aprobar": "node scripts/aprobar-local.mjs",

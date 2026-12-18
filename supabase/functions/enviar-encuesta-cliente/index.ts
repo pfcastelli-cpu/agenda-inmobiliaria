@@ -1,3 +1,4 @@
+import { buzonPruebas } from '../_shared/destino-cita.ts';
 // Edge Function: enviar-encuesta-cliente
 // Se dispara justo después de marcar una cita como "Realizada" desde la
 // agenda interna (igual que enviar-correo-cita/enviar-correo-propietario: sin
@@ -114,6 +115,8 @@ Deno.serve(async (req) => {
   const marca = marcaCorreo(config);
 
   const modoPruebas = config?.correo_modo_pruebas !== false;
+  const buzon = buzonPruebas(config?.correo_pruebas_destino);
+  if (modoPruebas && !buzon) return json({ ok: false, error: 'Configura un único correo de pruebas válido. No se envió el aviso.' }, 409);
   if (cita.estado === 'cancelada') return json({ ok: true, enviado: false, motivo: 'La cita está cancelada: no se envía encuesta.' });
   if (cita.es_prueba && !modoPruebas) return json({ ok: true, enviado: false, motivo: 'Cita de prueba: no se escribe a correos reales.' });
   const asunto = '¿Cómo te pareció el inmueble?';
@@ -201,7 +204,7 @@ Deno.serve(async (req) => {
     },
   });
 
-  const destinatarioEnvio = modoPruebas ? config.correo_pruebas_destino || cita.cliente_email : cita.cliente_email;
+  const destinatarioEnvio = modoPruebas ? buzon : cita.cliente_email;
   const bannerPruebas = modoPruebas
     ? `<div style="background:#FEF3C7;color:#92400E;padding:12px 16px;border-radius:8px;margin-bottom:16px;font-size:13px;font-weight:600">
         MODO DE PRUEBAS — este correo iba dirigido en realidad a: ${escaparHtml(cita.cliente_email)}

@@ -144,34 +144,87 @@ function importarCitasCalendar() {
 }
 
 /** Importa la hoja INTERESES del bot (solo filas nuevas desde la última corrida). */
+// El código de un portal no es un número interno. Se conserva en la clave
+// para poder conciliarlo sin atribuir el interés a otro inmueble.
+function prepararInteres_(r, empresaId, numeros, fila) {
+  const fecha = r[0] instanceof Date ? r[0] : parsearFechaBot_(String(r[0]));
+  if (!fecha || !Number.isFinite(fecha.getTime())) throw new Error('Fecha inválida');
+  const contacto = String(r[2]).replace(/\D/g, '');
+  if (!contacto) throw new Error('Contacto inválido');
+  const huella = huella_(contacto, empresaId);
+  const codigo = String(r[5] == null ? '' : r[5]).trim();
+  const vacio = /^(?:n\/?a|no aplica|no especificado)?$/i.test(codigo);
+  const numero = /^\d+$/.test(codigo) && Number(codigo) <= 2147483647 && numeros.has(Number(codigo)) ? Number(codigo) : null;
+  const portal = /^\d{1,6}-M\d{4,10}$/i.test(codigo);
+  const clave = vacio ? '' : /^\d+$/.test(codigo) ? codigo : portal ? codigo.toUpperCase() : 'revision-' + huella_(codigo, empresaId);
+  if (!vacio && numero === null) Logger.log('INTERESES fila ' + fila + ': revisar código, guardado sin asignar.');
+  return {
+    empresa_id: empresaId, clave: fecha.toISOString() + '|' + huella + '|' + clave, fecha: fecha.toISOString(),
+    ciudad: String(r[1] || ''), contacto_huella: huella, interes: String(r[3] || '').toLowerCase(), tipo_inmueble: String(r[4] || ''),
+    numero_inmueble: numero, direccion: String(r[6] || ''), agendo_cita: /^s/i.test(String(r[7] || '')),
+  };
+}
+
 function importarInteresesBot() {
-  const cfg = propsImp_(); const p = PropertiesService.getScriptProperties();
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(1000)) throw new Error('Sincronización en curso. Se reintentará en la siguiente ejecución.');
+  try { return procesarIntereses_(false); } finally { lock.releaseLock(); }
+}
+
+function PRUEBA_interesesEnSeco() { return procesarIntereses_(true); }
+
+function procesarIntereses_(enSeco) {
+  const cfg = propsImp_(), p = PropertiesService.getScriptProperties();
   if (!cfg.hojaBot) throw new Error('Falta HOJA_BOT_ID.');
   const hoja = SpreadsheetApp.openById(cfg.hojaBot).getSheetByName('INTERESES');
-  const ultima = hoja.getLastRow(); const previa = Number(p.getProperty('INTERESES_ULTIMA_FILA') || 1);
+  const ultima = hoja.getLastRow(), previa = Number(p.getProperty('INTERESES_ULTIMA_FILA') || 1);
   if (ultima <= previa) return Logger.log('Sin intereses nuevos.');
-  const valores = hoja.getRange(previa + 1, 1, ultima - previa, 8).getValues();
-  const filas = valores.filter(r => r[0] && r[2]).map(r => {
-    const fecha = r[0] instanceof Date ? r[0] : parsearFechaBot_(String(r[0]));
-    const codigo = String(r[5]).replace(/\D/g, '');
-    const contacto = String(r[2]).replace(/\D/g, '');
-    return {
-      empresa_id: cfg.empresaId, clave: fecha.toISOString() + '|' + huella_(contacto, cfg.empresaId) + '|' + codigo, fecha: fecha.toISOString(),
-      ciudad: String(r[1] || ''), contacto_huella: huella_(contacto, cfg.empresaId), interes: String(r[3] || '').toLowerCase(), tipo_inmueble: String(r[4] || ''),
-      numero_inmueble: codigo ? Number(codigo) : null, direccion: String(r[6] || ''), agendo_cita: /^s/i.test(String(r[7] || '')),
-    };
-  });
-  for (let i = 0; i < filas.length; i += 200) {
-    rest_(cfg, 'post', 'agenda_intereses_bot?on_conflict=empresa_id,clave', filas.slice(i, i + 200), { Prefer: 'resolution=merge-duplicates,return=minimal' });
+  const numeros = new Set();
+  for (let off = 0; ; ) {
+    const lote = rest_(cfg, 'get', 'agenda_inmuebles?select=numero_inmueble&empresa_id=eq.' + cfg.empresaId + '&order=numero_inmueble&limit=1000&offset=' + off);
+    if (!lote.length) break;
+    lote.forEach(i => numeros.add(Number(i.numero_inmueble)));
+    off += lote.length;
+    if (lote.length < 1000) break;
   }
-  p.setProperty('INTERESES_ULTIMA_FILA', String(ultima));
-  Logger.log(filas.length + ' intereses importados.');
+  if (!numeros.size) throw new Error('Inventario vacío. Revisar antes de importar.');
+  const fallos = [], porClave = new Map();
+  hoja.getRange(previa + 1, 1, ultima - previa, 8).getValues().forEach((r,i) => {
+    if (r.every(v => v === '' || v == null)) return;
+    const fila = previa + 1 + i;
+    try {
+      const dato = prepararInteres_(r, cfg.empresaId, numeros, fila);
+      if (!porClave.has(dato.clave)) porClave.set(dato.clave, { fila, dato });
+    } catch (_) { fallos.push(fila); }
+  });
+  const filas = Array.from(porClave.values());
+  function guardar(lote) {
+    try {
+      rest_(cfg, 'post', 'agenda_intereses_bot?on_conflict=empresa_id,clave', lote.map(x => x.dato), { Prefer: 'resolution=ignore-duplicates,return=minimal' });
+    } catch (err) {
+      if (!/^Supabase (400|409|422):/.test(err.message)) throw new Error('No se pudo importar el lote. Se conserva el punto de reintento.');
+      if (lote.length === 1) { fallos.push(lote[0].fila); return; }
+      const mitad = Math.floor(lote.length / 2);
+      guardar(lote.slice(0, mitad)); guardar(lote.slice(mitad));
+    }
+  }
+  if (!enSeco) {
+    for (let i = 0; i < filas.length; i += 200) guardar(filas.slice(i, i + 200));
+    p.setProperty('INTERESES_ULTIMA_FILA', String(fallos.length ? Math.min(...fallos)-1 : ultima));
+  }
+  const resumen = { enSeco, desde: previa+1, hasta: ultima, unicos: filas.length, sinInmueble: filas.filter(x => x.dato.numero_inmueble === null).length, fallos };
+  Logger.log(JSON.stringify(resumen));
+  if (fallos.length) throw new Error('Revisar filas de INTERESES: ' + fallos.slice(0,20).join(', '));
+  return resumen;
 }
 
 function parsearFechaBot_(s) { // «12/08/2026 16:43:40» = día/mes/año, hora de Bogotá
   const m = s.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?/);
-  if (!m) return new Date();
-  return new Date(Date.UTC(+m[3], +m[2] - 1, +m[1], +m[4] + 5, +m[5], +(m[6] || 0)));
+  if (!m) return null;
+  const local = new Date(Date.UTC(+m[3], +m[2] - 1, +m[1], +m[4], +m[5], +(m[6] || 0)));
+  if (local.getUTCFullYear() !== +m[3] || local.getUTCMonth() !== +m[2]-1 || local.getUTCDate() !== +m[1]
+      || local.getUTCHours() !== +m[4] || local.getUTCMinutes() !== +m[5]) return null;
+  return new Date(local.getTime() + 5 * 3600000);
 }
 
 /** Deja todo corriendo solo cada hora. Ejecutar una sola vez (ya ejecutado el 2026-11-05). */

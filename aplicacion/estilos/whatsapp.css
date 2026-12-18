@@ -61,7 +61,7 @@
 .wa-quien{display:block;font-size:12px;font-weight:700;margin-bottom:1px}
 .wa-o-ia .wa-quien{color:#6b3fa0}.wa-o-asesor .wa-quien{color:var(--wa-verde-osc)}.wa-o-bot_anterior .wa-quien{color:var(--wa-suave)}.wa-o-sistema .wa-quien{color:#b26a00}
 .wa-pie{display:flex;justify-content:flex-end;gap:4px;font-size:11px;color:var(--wa-suave);margin-top:1px;line-height:1}
-.wa-tick{color:#53bdeb;letter-spacing:-3px}
+.wa-tick{color:var(--wa-suave);letter-spacing:normal;line-height:1.25}
 .wa-fallo{color:#b3261e;font-size:12px}
 .wa-form{display:flex;gap:8px;padding:8px 12px;background:var(--wa-panel);align-items:flex-end}
 .wa-form textarea{flex:1;resize:none;border:0;border-radius:22px;padding:11px 16px;font:inherit;background:#fff;max-height:120px;box-sizing:border-box}

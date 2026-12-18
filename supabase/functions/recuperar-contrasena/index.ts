@@ -1,3 +1,4 @@
+import { destinoAcceso } from '../_shared/destino-acceso.ts';
 // Edge Function: recuperar-contrasena
 // "Olvidé mi contraseña" de la pantalla de ingreso. Se puede llamar sin sesión (verify_jwt
 // apagado), así que está hecha para no revelar nada: SIEMPRE responde lo mismo, exista o no
@@ -121,8 +122,10 @@ Deno.serve(async (req) => {
     const accion = enlace?.properties?.action_link;
     if (!accion) return respuestaGenerica();
 
-    const modoPruebas = config.correo_modo_pruebas !== false;
-    const destino = modoPruebas ? config.correo_pruebas_destino || correo : correo;
+    if (!usuario.email || enlace?.user?.id !== usuario.id) return respuestaGenerica();
+    const entrega = destinoAcceso(config, usuario.email);
+    if (!entrega) return respuestaGenerica();
+    const { destino, modoPruebas } = entrega;
     const remitente = config.correo_remitente_nombre || config.nombre_comercial || 'Agenda de citas';
     const html = correoBase(marca, {
       titulo: 'Restablece tu contraseña',

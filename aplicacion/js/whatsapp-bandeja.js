@@ -1,3 +1,4 @@
+import { estadoEntrega } from './whatsapp-entrega.js';
 // Pantalla «WhatsApp»: bandeja de conversaciones del bot (la IA y los asesores en el mismo chat) y ajustes del interruptor.
 // Lee las tablas agenda_wa_* (solo lectura por RLS, permiso «whatsapp.ver»); escribir pasa por la función whatsapp-enviar y por las
 // funciones de la base agenda_wa_set_ia / agenda_wa_marcar_leida (sql/094). Se actualiza sola cada pocos segundos mientras está abierta.
@@ -310,9 +311,9 @@ export async function renderWhatsapp({ el, supabase, empresaId, escape, toast, p
       if (m.tipo === 'evento') return `${sep}<div class="wa-evento">${esc(m.texto)} · ${esc(horaCorta(m.creado_en))}</div>`;
       const sale = m.direccion !== 'entrada';
       const quien = sale ? (m.origen === 'asesor' && m.autor_nombre ? m.autor_nombre : ORIGEN[m.origen] || m.origen) : '';
-      const tick = sale && m.estado_envio !== 'fallido' ? '<span class="wa-tick" aria-label="Enviado">✓✓</span>' : '';
+      const entrega = sale ? estadoEntrega(m) : { error: m.error };
       return `${sep}<div class="wa-m wa-${sale ? 'out' : 'in'} wa-o-${esc(m.origen)}">${quien ? `<span class="wa-quien">${esc(quien)}</span>` : ''}${medio(m)}${m.texto || !m.media_path ? `<p>${esc(m.texto || (m.media_error ? '' : '[' + m.tipo + ']'))}</p>` : ''}${m.media_error ? `<small class="wa-fallo">No se pudo guardar el archivo (${esc(m.media_error)})</small>` : ''}
-        <span class="wa-pie">${m.estado_envio === 'fallido' ? '<b class="wa-fallo">no se envió</b>' : ''}${esc(horaCorta(m.creado_en))} ${tick}</span>${m.error ? `<small class="wa-fallo">${esc(m.error)}</small>` : ''}</div>`;
+        <span class="wa-pie">${esc(horaCorta(m.creado_en))} <span class="${m.estado_envio === 'fallido' ? 'wa-fallo' : 'wa-tick'}">${esc(entrega.etiqueta || '')}</span></span>${entrega.error ? `<small class="wa-fallo">${esc(entrega.error)}</small>` : ''}</div>`;
     }).join('');
   }
 
@@ -320,13 +321,17 @@ export async function renderWhatsapp({ el, supabase, empresaId, escape, toast, p
     const conv = st.convs.find((c) => c.id === st.sel);
     const hilo = el.querySelector('#wa-hilo');
     if (!conv || !hilo) return;
-    const { data, error } = await supabase.from('agenda_wa_mensajes').select('*').eq('conversacion_id', conv.id).order('creado_en', { ascending: true }).limit(500);
+    const { data, error } = await supabase.from('agenda_wa_mensajes').select('*').eq('conversacion_id', conv.id).order('creado_en', { ascending: false }).limit(500);
+    if (st.sel !== conv.id || !hilo.isConnected) return;
     if (error) { hilo.innerHTML = `<p class="wa-error" role="alert">${esc(mensajeError(error, 'No se pudo cargar el hilo.'))}</p>`; return; }
-    const msgs = data || [];
-    const firma = `${conv.id}|${msgs.length}|${conv.ia_activa}|${conv.requiere_atencion}|${conv.estado}|${conv.asesor_id}|${conv.tema_id}|${conv.alerta}|${(conv.perfiles || []).join(',')}|${conv.inmueble_numero}|${msgs[msgs.length - 1]?.id || ''}`;
+    const msgs = (data || []).reverse();
+    const firma = `${conv.id}|${msgs.map(m => m.estado_envio).join(',')}|${msgs.length}|${conv.ia_activa}|${conv.requiere_atencion}|${conv.estado}|${conv.asesor_id}|${conv.tema_id}|${conv.alerta}|${(conv.perfiles || []).join(',')}|${conv.inmueble_numero}|${msgs[msgs.length - 1]?.id || ''}`;
     if (!irAbajo && firma === st.firma) return; // nada cambió: no se repinta (conserva lo que se está escribiendo)
+    const mismoChat = st.firma.startsWith(conv.id + '|');
+    const seleccion = mismoChat ? hilo.querySelector('#wa-plant')?.value : undefined;
+    const valores = mismoChat ? [...hilo.querySelectorAll('.wa-par')].map(i => i.value) : [];
     st.firma = firma;
-    const borrador = hilo.querySelector('#wa-texto')?.value || '';
+    const borrador = mismoChat ? hilo.querySelector('#wa-texto')?.value || '' : '';
     const ventana = dentroDe24h(conv.ultimo_cliente_en);
     const temaDe = st.meta.temas.find((t) => t.id === conv.tema_id);
     const rapidas = Array.isArray(st.cfg.respuestas_rapidas) ? st.cfg.respuestas_rapidas : [];
@@ -553,14 +558,25 @@ export async function renderWhatsapp({ el, supabase, empresaId, escape, toast, p
         const n = Math.max(0, ...(String(p?.texto || '').match(/\{\{(\d+)\}\}/g) || []).map((x) => Number(x.replace(/\D/g, ''))));
         hilo.querySelector('#wa-pars').innerHTML = Array.from({ length: n }, (_, i) => `<input class="wa-par" placeholder="Valor de {{${i + 1}}}" aria-label="Valor ${i + 1}">`).join('');
       };
+      if (seleccion !== undefined && plantillas[Number(seleccion)]) sel.value = seleccion;
       sel.addEventListener('change', pintarPars); pintarPars();
-      hilo.querySelector('#wa-env-plant').addEventListener('click', async () => {
+      hilo.querySelectorAll('.wa-par').forEach((input,i) => { input.value = valores[i] || ''; });
+      hilo.querySelector('#wa-env-plant').addEventListener('click', async (evento) => {
         const p = plantillas[Number(sel.value)];
         const parametros = [...hilo.querySelectorAll('.wa-par')].map((i) => i.value.trim());
         if (parametros.some((x) => !x)) return toast?.('Completa los valores de la plantilla.');
-        const { data: r, error: e } = await supabase.functions.invoke('whatsapp-enviar', { body: { conversacion_id: conv.id, plantilla: { nombre: p.nombre, parametros } } });
-        if (e || r?.ok === false) return fallo(e, r?.error || 'No se pudo enviar la plantilla.');
-        toast?.('Plantilla enviada.'); await cargarLista(); await cargarHilo(true);
+        const boton = evento.currentTarget;
+        if (boton.disabled) return;
+        boton.disabled = true;
+        try {
+          const { data: r, error: e } = await supabase.functions.invoke('whatsapp-enviar', { body: { conversacion_id: conv.id, plantilla: { nombre: p.nombre, parametros } } });
+          if (e || !r?.ok) return fallo(e, r?.error || 'No se pudo enviar la plantilla.');
+          toast?.('Meta aceptó la plantilla. Falta confirmar la entrega.');
+          await cargarLista();
+          if (st.sel === conv.id) await cargarHilo(true);
+        } catch {
+          toast?.('Verifica el chat antes de reintentar. No se pudo confirmar el resultado.');
+        } finally { boton.disabled = false; }
       });
     }
   }

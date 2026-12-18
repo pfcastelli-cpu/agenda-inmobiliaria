@@ -2,6 +2,7 @@
 // Entrega una agenda en formato iCalendar (.ics) para suscribirse desde Google Calendar,
 // Outlook/Microsoft 365, Apple Calendar, etc. (funciona igual con cualquiera: no depende
 // de ninguna API de Google ni de Microsoft, y no tiene costo).
+import { alarmaAsesor } from '../_shared/agenda-asesor.ts';
 //   GET ?t=<token>
 //     - token de un asesor  -> solo sus citas
 //     - token de la empresa -> las citas de todos los asesores (el título lleva el nombre
@@ -66,7 +67,7 @@ Deno.serve(async (req) => {
   const { data: asesor } = await admin
     .from('agenda_asesores')
     .select('id, nombre, empresa_id')
-    .eq('calendario_token', token)
+    .eq('calendario_token', token).eq('activo', true)
     .maybeSingle();
   if (asesor) {
     empresaId = asesor.empresa_id;
@@ -99,7 +100,7 @@ Deno.serve(async (req) => {
       'id, asesor_id, inmueble_id, fecha, hora_inicio, hora_fin, cliente_nombre, cliente_telefono, tipo_cita, titulo, direccion_libre, ciudad_libre, notas, estado, actualizado_en, reubicacion_pendiente_desde',
     )
     .eq('empresa_id', empresaId)
-    .neq('estado', 'cancelada')
+    .neq('estado', 'cancelada').eq('es_prueba', false)
     .gte('fecha', desde)
     .lte('fecha', hasta)
     .order('fecha')
@@ -176,6 +177,7 @@ Deno.serve(async (req) => {
       `SUMMARY:${esc(resumen)}`,
       `DESCRIPTION:${esc(descripcion)}`,
       ...(direccion ? [`LOCATION:${esc(direccion + (ciudad ? ', ' + ciudad : ''))}`] : []),
+      ...(asesorFiltro && c.estado === 'confirmada' && !c.reubicacion_pendiente_desde ? alarmaAsesor : []),
       'END:VEVENT',
     );
   }

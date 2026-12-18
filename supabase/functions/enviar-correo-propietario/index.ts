@@ -1,3 +1,4 @@
+import { buzonPruebas } from '../_shared/destino-cita.ts';
 // Edge Function: enviar-correo-propietario
 // Avisa a todos los propietarios (con correo registrado) de un inmueble que
 // se agendó una cita de cliente sobre su inmueble. Igual que
@@ -281,6 +282,8 @@ Deno.serve(async (req) => {
   const marca = marcaCorreo(config);
 
   const modoPruebas = config?.correo_modo_pruebas !== false;
+  const buzon = buzonPruebas(config?.correo_pruebas_destino);
+  if (modoPruebas && !buzon) return json({ ok: false, error: 'Configura un único correo de pruebas válido. No se envió el aviso.' }, 409);
   if (cita.estado === 'cancelada') return json({ ok: true, enviados: 0, motivo: 'La cita está cancelada.' });
   if (cita.es_prueba && !modoPruebas) return json({ ok: true, enviados: 0, motivo: 'Cita de prueba: no se escribe a correos reales.' });
 
@@ -512,7 +515,7 @@ Deno.serve(async (req) => {
       continue;
     }
     const nombrePropietario = nombres[0] || '';
-    const destinatarioEnvio = modoPruebas ? config.correo_pruebas_destino || correoPropietario : correoPropietario;
+    const destinatarioEnvio = modoPruebas ? buzon : correoPropietario;
 
     try {
       await transporte.sendMail({

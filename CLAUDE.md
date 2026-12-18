@@ -57,16 +57,17 @@ SaaS). Reemplaza un sistema legado en Google Calendar + Apps Script + Sheets. `P
 - Crear una ficha de asesor no da acceso de login; el vínculo (`agenda_asesores.usuario_id`) es un paso explícito ("Dar acceso").
 - Páginas públicas con token (`/visita/`, `/arrendatario/`, `/propietario/`, `/opinion/`, `calendario-ics`):
   el token es la credencial; cada parte solo ve lo suyo.
-- Correos: respetar `correo_modo_pruebas` (sigue ACTIVO: todo va a `correo_pruebas_destino`); apagarlo solo con orden de Felipe.
+- Correos: respetar `correo_modo_pruebas` (sigue ACTIVO. Solo en Patrimonios, invitaciones de empleados, recuperación de contraseña y suscripción personal van al correo de acceso. El resto va a `correo_pruebas_destino`); apagarlo solo con orden de Felipe.
 
 ## Comandos
+- Ensayo local (Node 24): instalar una vez con `npm install --prefix laboratorio --ignore-scripts`. `npm run ensayo` ejecuta pruebas seleccionadas. `npm run laboratorio` sirve http://127.0.0.1:4179 con datos ficticios en memoria para la reunión. El servidor Vite habitual usa .env.
 - Desarrollo: `npm run dev` (Vite). Validación de front end: `npm run build` (puede fallar con `EPERM` al limpiar `dist/`; no es del código: borrar `dist/` a mano con permiso de Felipe).
 - Contacto por empresa: `node --test tests/contacto-empresa.test.mjs` (Node 24). El resto se prueba a mano / con red real; no declarar pruebas no ejecutadas.
 - Desplegar Edge Functions (preferir CLI para evitar copiar cuerpos completos de funciones al contexto; verificar autenticación antes de desplegar):
   `npx --no-install supabase functions deploy <funciones> --project-ref ykiuuxludyonkhywtmgu --use-api`
   y añadir `--no-verify-jwt` SOLO a las públicas: enviar-correo-cita, enviar-correo-propietario,
   enviar-solicitud-propietario, enviar-encuesta-cliente, recuperar-contrasena, portal-visita, calendario-ics,
-  enviar-codigo-verificacion, filtrar-opiniones, enviar-encuestas-pendientes, enviar-resumen-propietarios, enviar-radicacion-cliente, avisar-encuesta-respondida, avisar-demanda, registrar-fallo, avisar-captacion, whatsapp-webhook, registrar-lead (secreto `LEADS_SECRET`), enviar-avisos-busqueda y whatsapp-respaldo (secreto `CRON_ENCUESTAS_SECRETO`), recibir-pendiente-correo (secreto `PENDIENTES_CORREO_SECRETO`). Las demás (incl. crear-videollamada) llevan JWT.
+  enviar-codigo-verificacion, filtrar-opiniones, enviar-encuestas-pendientes, enviar-resumen-propietarios, enviar-radicacion-cliente, avisar-encuesta-respondida, avisar-demanda, registrar-fallo, avisar-captacion, whatsapp-webhook, registrar-lead (secreto `LEADS_SECRET`), enviar-avisos-busqueda y whatsapp-respaldo y avisos-asesor (secreto `CRON_ENCUESTAS_SECRETO`), recibir-pendiente-correo (secreto `PENDIENTES_CORREO_SECRETO`). Las demás (incl. crear-videollamada) llevan JWT.
 - Aprobar correos sin gastar Netlify: `npm run aprobar` (o doble clic en `Aprobar-correos-en-local.bat`; `npm run aprobar:celular` para abrirlos desde el celular). Enciende el secreto `ENLACES_PRUEBAS_URL`, arranca el servidor local y lo apaga solo al cerrar con Ctrl+C. Solo reescribe correos de pruebas. Toda función nueva debe crear su transporte con `crearTransporte` (`_shared/transporte-correo.ts`), no con `nodemailer` directo. Desplegar desde un agente exige `--yes` y el permiso de Felipe.
 - Orden de salida cuando cambian imágenes de correos: primero push a `main` (Netlify publica `/correo/`), después desplegar funciones.
 - SQL: archivos en `sql/NNN-descripcion.sql`; si se aplica directo en Supabase, dejar el archivo de referencia.

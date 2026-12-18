@@ -1,3 +1,4 @@
+import { buzonPruebas } from '../_shared/destino-cita.ts';
 // Edge Function: notificar-cambio-cita
 // Avisa por correo a las personas afectadas cuando una visita se MUEVE de hora o se CANCELA por una vía
 // que no manda correos sola: el botón Mover/Cancelar de la agenda interna (llama un miembro con sesión)
@@ -196,7 +197,7 @@ Deno.serve(async (req) => {
 
   const { data: cita } = await admin
     .from('agenda_citas')
-    .select('id, empresa_id, inmueble_id, asesor_id, fecha, hora_inicio, hora_fin, estado, tipo_cita, cliente_nombre, cliente_email, token_arrendatario, token_cliente, motivo_cancelacion')
+    .select('id, empresa_id, inmueble_id, asesor_id, fecha, hora_inicio, hora_fin, estado, tipo_cita, cliente_nombre, cliente_email, token_arrendatario, token_cliente, motivo_cancelacion, es_prueba')
     .eq('id', citaId)
     .maybeSingle();
   if (!cita) return json({ ok: false, error: 'Cita no encontrada.' }, 404);
@@ -236,6 +237,8 @@ Deno.serve(async (req) => {
     .eq('empresa_id', cita.empresa_id)
     .maybeSingle();
   const modoPruebas = config?.correo_modo_pruebas !== false;
+  const buzon = buzonPruebas(config?.correo_pruebas_destino);
+  if (modoPruebas && !buzon) return json({ ok: false, error: 'Configura un único correo de pruebas válido. No se envió el aviso.' }, 409);
   const marca = marcaCorreo(config);
   // «Sin aviso al arrendatario»: el inmueble se trata como libre (el propietario maneja la venta en reserva).
   const rentando = String(inmueble.estado_crm || '').trim().toLowerCase() === 'rentando' && inmueble.sin_aviso_arrendatario !== true;
@@ -247,6 +250,7 @@ Deno.serve(async (req) => {
   const lugar = [limpiarDireccion(inmueble.direccion), [inmueble.barrio, inmueble.ciudad].filter(Boolean).join(', ')].filter(Boolean).join(', ').replace(/\.+$/, '');
   const lineaVisita = `<b>${esc(fechaTexto)}, ${esc(horaTexto)}</b>`;
   const notificados: Record<string, number> = { cliente: 0, propietario: 0, arrendatario: 0 };
+  if (cita.es_prueba && !modoPruebas) return json({ ok: true, notificados, motivo: 'Cita de prueba sin avisos reales.' });
 
   let asesor: { nombre: string; celular: string } | null = null;
   if (cita.asesor_id) {
@@ -297,7 +301,7 @@ Deno.serve(async (req) => {
     asistenteNombre?: string;
   }) {
     for (const correo of o.correos) {
-      const destino = modoPruebas ? config!.correo_pruebas_destino || correo : correo;
+      const destino = modoPruebas ? buzon : correo;
       let estado: 'enviado' | 'fallido' = 'enviado';
       let detalle: string | null = null;
       try {

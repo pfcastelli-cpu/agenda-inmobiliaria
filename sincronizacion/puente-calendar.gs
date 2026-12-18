@@ -9,7 +9,8 @@
  * Quién manda: la cita nacida en la plataforma se cambia en la plataforma; la nacida en Calendar se cambia en Calendar.
  * Si una nacida en Calendar se cancela en la plataforma, el evento NO se borra: se marca «[CANCELADA en la plataforma]».
  *
- * Uso: PRUEBA_puenteEnSeco() (no escribe nada) → puenteCalendar() una vez a mano → activarPuente() (cada 10 minutos).
+ * Uso: PRUEBA_puenteEnSeco() (no escribe nada) → puenteCalendar() una vez a mano → activarPuente() (tiempo casi real
+ * + respaldo cada 10 minutos; ver «TIEMPO CASI REAL» abajo).
  * Para detenerlo: apagarPuente(). Propiedad opcional AVISO_CORREO: a quién avisar si una cita de Calendar no pudo entrar.
  */
 const ETIQUETA_CITA = 'agendaCitaId';
@@ -19,27 +20,65 @@ function puenteCalendar() {
   const candado = LockService.getScriptLock();
   if (!candado.tryLock(1000)) return Logger.log('Ya hay una sincronización corriendo.');
   try {
-    const r = importarCitasAAgenda();
+    const r = sincronizarCalendar_(false); // sincronizador-calendar.gs: dos sentidos, con bitácora
     avisarFallos_((r && r.fallidas) || []);
-    exportarAgendaACalendar_(false);
   } finally { candado.releaseLock(); }
 }
 
-function PRUEBA_puenteEnSeco() { PRUEBA_agendaEnSeco(); exportarAgendaACalendar_(true); }
+function PRUEBA_puenteEnSeco() { PRUEBA_sincronizarEnSeco(); }
+
+/**
+ * TIEMPO CASI REAL (cierra el hueco de los 10 minutos):
+ *  - Calendar → plataforma: un disparador «evento cambiado» por calendario llama a alCambiarCalendar() en segundos.
+ *  - Plataforma → Calendar: puenteRapido() corre cada minuto y es BARATO: solo mira la hora del último movimiento en
+ *    agenda_citas_historial; si no cambió nada, termina sin tocar Calendar. Si cambió, copia la agenda a Calendar.
+ *  - puenteCalendar() cada 10 minutos queda de respaldo (por si Google no avisa de algún cambio).
+ * Aun así, la base rechaza cualquier cita que choque con otra (agenda_citas_sin_choque), así que nunca hay doble cita
+ * dentro de la plataforma; si una de Calendar no entra por chocar, sale el aviso a AVISO_CORREO.
+ */
+function alCambiarCalendar() {
+  const candado = LockService.getScriptLock();
+  if (!candado.tryLock(30000)) return Logger.log('Calendar avisó, pero hay otra sincronización larga; el respaldo de 10 min lo recoge.');
+  try {
+    const r = sincronizarCalendar_(false);
+    avisarFallos_((r && r.fallidas) || []);
+  } finally { candado.releaseLock(); }
+}
+
+function ultimoMovimiento_(cfg) {
+  const r = rest_(cfg, 'get', 'agenda_citas_historial?select=creado_en&empresa_id=eq.' + cfg.empresaId + '&order=creado_en.desc&limit=1');
+  return r.length ? r[0].creado_en : '';
+}
+
+function puenteRapido() {
+  const cfg = propsImp_(), p = PropertiesService.getScriptProperties();
+  const marca = ultimoMovimiento_(cfg);
+  if (marca === (p.getProperty('ULTIMO_MOVIMIENTO') || '')) return;
+  const candado = LockService.getScriptLock();
+  if (!candado.tryLock(20000)) return;
+  try {
+    const r = sincronizarCalendar_(false);
+    avisarFallos_((r && r.fallidas) || []);
+    p.setProperty('ULTIMO_MOVIMIENTO', marca); // la leída ANTES de copiar: lo que cambie durante la copia se recoge en la próxima vuelta
+  } finally { candado.releaseLock(); }
+}
 
 function activarPuente() {
   apagarPuente();
   ScriptApp.newTrigger('puenteCalendar').timeBased().everyMinutes(10).create();
+  ScriptApp.newTrigger('puenteRapido').timeBased().everyMinutes(1).create();
+  CALENDARIOS.forEach(k => ScriptApp.newTrigger('alCambiarCalendar').forUserCalendar(k.id).onEventUpdated().create());
 }
 
 function apagarPuente() {
-  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'puenteCalendar').forEach(t => ScriptApp.deleteTrigger(t));
+  const mios = ['puenteCalendar', 'puenteRapido', 'alCambiarCalendar'];
+  ScriptApp.getProjectTriggers().filter(t => mios.indexOf(t.getHandlerFunction()) >= 0).forEach(t => ScriptApp.deleteTrigger(t));
 }
 
-function todas_(cfg, consulta) {
+function todas_(cfg, consulta, orden) {
   const filas = [];
   for (let off = 0; ; off += 1000) {
-    const lote = rest_(cfg, 'get', consulta + '&order=id&limit=1000&offset=' + off);
+    const lote = rest_(cfg, 'get', consulta + '&order=' + (orden || 'id') + '&limit=1000&offset=' + off);
     filas.push.apply(filas, lote);
     if (lote.length < 1000) return filas;
   }
@@ -133,6 +172,7 @@ function avisarFallos_(fallidas) {
   const p = PropertiesService.getScriptProperties(), para = p.getProperty('AVISO_CORREO');
   const firma = fallidas.slice().sort().join('|').slice(0, 8000);
   if (firma === (p.getProperty('FALLOS_AVISADOS') || '')) return;
+  if (fallidas.length && !para) return Logger.log('Falta AVISO_CORREO. Incidencias pendientes: ' + fallidas.length);
+  if (fallidas.length) MailApp.sendEmail(para, 'Citas de Calendar que no entraron a la plataforma', 'Revisen estas citas (suelen cruzarse con otra ya agendada):\n\n' + fallidas.join('\n'));
   p.setProperty('FALLOS_AVISADOS', firma);
-  if (para && fallidas.length) MailApp.sendEmail(para, 'Citas de Calendar que no entraron a la plataforma', 'Revisen estas citas (suelen cruzarse con otra ya agendada):\n\n' + fallidas.join('\n'));
 }

@@ -1,3 +1,4 @@
+import { formularioReunion, conectarReunion } from './admin-reunion.js';
 import { contactoDeEvento, equipoDe, idsDeEvento, textoPlano } from './importar-contacto.js';
 import { htmlContactoEmpresa, montarContactoEmpresa } from './contacto-empresa.js';
 const CAMPOS_CFG={logo_url:'el enlace del logo debe empezar por https://',enlace_documentos:'el enlace de documentos debe empezar por https://',imagen_correo_url:'la imagen de los correos debe empezar por https://',color_principal:'el color principal no es válido',color_accion:'el color de acción no es válido',nombre_comercial:'el nombre comercial debe tener entre 1 y 120 caracteres',duracion_visita_minutos:'la duración de la visita debe estar entre 15 y 240 minutos',contacto_empresa:'los datos de contacto tienen un formato no válido',pruebas_destino:'con el modo de pruebas activo debe haber un correo de pruebas',radio_zona_km:'el radio de zona debe ser mayor que 0'};
@@ -254,7 +255,7 @@ async function calendarioTab(){
  const {data:cfg,error:e1}=await supabase.from('agenda_calendario_empresa').select('token').eq('empresa_id',config.empresa_id).maybeSingle();
  const {data:ases,error:e2}=await supabase.from('agenda_asesores').select('id,nombre,color,activo,calendario_token').eq('empresa_id',config.empresa_id).order('nombre');
  if(e1||e2){el.innerHTML='<p class="ad-muted">No se pudo cargar. Si es la primera vez, falta aplicar la migración sql/006.</p>';return;}
- const fila=(titulo,token,tipo,id,color)=>`<li style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">${color?`<span style="width:14px;height:14px;border-radius:50%;background:${esc(color)};display:inline-block"></span>`:''}<strong style="min-width:150px">${esc(titulo)}</strong><input type="hidden" value="${esc(urlCalendario(token))}" data-url-cal><span class="ad-muted" style="flex:1;min-width:200px">Enlace privado (no se muestra; usa "Copiar enlace")</span><button type="button" data-copiar-cal>Copiar enlace</button><button type="button" data-regenerar-cal="${tipo}" data-id="${id||''}">Regenerar</button></li>`;
+ const fila=(titulo,token,tipo,id,color)=>`<li style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">${color?`<span style="width:14px;height:14px;border-radius:50%;background:${esc(color)};display:inline-block"></span>`:''}<strong style="min-width:150px">${esc(titulo)}</strong><input type="hidden" value="${esc(urlCalendario(token))}" data-url-cal><span class="ad-muted" style="flex:1;min-width:200px">Enlace privado (no se muestra; usa "Copiar enlace")</span><button type="button" data-copiar-cal>Copiar enlace</button>${tipo==='asesor'?'<button type="button" data-enviar-cal="'+id+'">Enviar suscripción</button>':''}<button type="button" data-regenerar-cal="${tipo}" data-id="${id||''}">Regenerar</button></li>`;
  el.innerHTML=`<h2>Calendario compartido</h2>
  <p>Suscribe estos enlaces en <strong>Google Calendar</strong> (Otros calendarios → Desde URL), <strong>Outlook / Microsoft 365</strong> (Agregar calendario → Suscribirse desde la web) o Apple Calendar. Las citas aparecen solas y se actualizan al mover o cancelar. Es solo lectura y no tiene costo.</p>
  <p class="ad-note">El color lo eliges tú en tu calendario al suscribirte: suscribe el enlace de <em>cada asesor</em> por separado y dale un color distinto, o suscribe el de <em>Todas las agendas</em> para verlas juntas (en ese el título lleva el nombre del asesor). Google actualiza los calendarios suscritos cada varias horas; Outlook suele ser más rápido. Quien tenga el enlace ve la agenda: si se filtra, pulsa "Regenerar" y el enlace anterior deja de funcionar.</p>
@@ -263,6 +264,17 @@ async function calendarioTab(){
  el.onclick=async e=>{
   const li=e.target.closest('li');
   if(e.target.matches('[data-copiar-cal]')){try{await navigator.clipboard.writeText(li.querySelector('[data-url-cal]').value);aviso('Enlace copiado.');}catch{li.querySelector('[data-url-cal]').select();aviso('Selecciónalo y cópialo con Ctrl+C.');}return;}
+  if(e.target.dataset.enviarCal){
+    const b=e.target;
+    if(!confirm('¿Enviar el calendario personal de '+li.querySelector('strong').textContent+' a su correo de acceso? En Patrimonios se envía al asesor incluso en modo de pruebas.'))return;
+    b.disabled=true;
+    try {
+      const {data,error}=await supabase.functions.invoke('gestion-accesos',{body:{accion:'calendario_asesor',empresa_id:config.empresa_id,asesor_id:b.dataset.enviarCal}});
+      if(error||!data?.ok)throw new Error(data?.error||'No se pudo enviar el calendario.');
+      aviso('Suscripción enviada según la configuración de correo.');
+    }catch(err){aviso(err.message,true);}finally{b.disabled=false;}
+    return;
+  }
   const tipo=e.target.dataset.regenerarCal;if(!tipo)return;
   if(!confirm('¿Regenerar este enlace? Los calendarios que ya estén suscritos con el enlace actual dejarán de actualizarse y habrá que suscribirlos de nuevo.'))return;
   const nuevo=tokenNuevo();
@@ -471,6 +483,7 @@ async function ciudadesTab(){
  <p><button type="button" id="ad-cob-cardinales">Completar puntos cardinales en todas las ciudades</button> <span class="ad-muted">Agrega Norte, Sur, Oriente y Occidente donde falten; no toca las que ya existen.</span></p>
  <form class="ad-form" id="ad-cobertura-form"><div class="ad-grid"><label>Ciudad<select name="ciudad_id" required><option value="">Selecciona una ciudad</option>${ciudades.map(c=>`<option value="${c.id}">${esc(c.nombre)}</option>`).join('')}</select></label>${campo('nombre_cobertura','Nombre de la cobertura','','text','required placeholder="Ej: Norte"')}</div><button class="ad-primary" type="submit">Agregar cobertura</button></form>
  <h2 style="margin-top:28px">Festivos</h2><p>Los festivos de Colombia se agregan solos cada año (Ley Emiliani incluida). Puedes agregar fechas adicionales que quieras bloquear en la agenda. Los asesores de planta no atienden festivos por defecto; los freelance pueden activarlo por asesor en su ficha.</p>
+ ${formularioReunion(config)}
  <ul class="ad-ciudades">${(festivos||[]).slice(0,15).map(f=>`<li>${f.fecha} · ${esc(f.nombre)} <button data-del-festivo="${f.id}">Eliminar</button></li>`).join('')||'<li class="ad-muted">Sin festivos próximos.</li>'}</ul>
  <form class="ad-form" id="ad-festivo-form"><div class="ad-grid">${campo('fecha','Fecha','','date','required')}${campo('nombre_festivo','Nombre','','text','required placeholder="Ej: Cierre anual"')}</div><button class="ad-primary" type="submit">Agregar fecha</button></form>
  <h2 style="margin-top:28px">Calidad de geolocalización</h2><p>Inmuebles disponibles con coordenadas ausentes, fuera de Colombia, o lejos del centro de la ciudad que tienen asignada. Repórtalos a Sedi para que corrijan la ubicación en el origen — esta pantalla solo detecta el problema, no lo corrige.</p>
@@ -504,6 +517,11 @@ async function ciudadesTab(){
   await ciudadesTab();aviso(`Se agregaron ${faltan.length} coberturas.`);
  };
  el.querySelector('#ad-cobertura-form').onsubmit=async e=>{e.preventDefault();const f=e.target;const {error}=await supabase.from('agenda_coberturas').insert({empresa_id:config.empresa_id,ciudad_id:f.ciudad_id.value,nombre:f.nombre_cobertura.value.trim()});if(error){aviso(error.code==='23505'?'Esa cobertura ya existe en esa ciudad.':'No se pudo guardar la cobertura.',true);return;}await ciudadesTab();aviso('Cobertura agregada.');};
+ conectarReunion(el,config,async (empresa,activa)=>{
+   const {data,error}=await supabase.from('agenda_configuracion').update({reunion_lunes:activa}).eq('empresa_id',empresa).select('reunion_lunes').single();
+   if(error) throw error;
+   return data.reunion_lunes;
+ },aviso);
  el.querySelector('#ad-festivo-form').onsubmit=async e=>{e.preventDefault();const f=e.target;const {error}=await supabase.from('agenda_festivos').insert({pais:config.pais||'CO',fecha:f.fecha.value,nombre:f.nombre_festivo.value.trim()});if(error){aviso(error.code==='23505'?'Ya existe un festivo en esa fecha.':'No se pudo guardar el festivo.',true);return;}await ciudadesTab();aviso('Fecha agregada.');};
 }
 function marcaForm(){

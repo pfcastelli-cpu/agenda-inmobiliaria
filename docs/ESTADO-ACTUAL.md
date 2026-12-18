@@ -2,6 +2,13 @@
 
 Actualizado: 16-dic-2026. Detalle anterior: `docs/historico/ESTADO-2026-12-02-completo.md` (buscar por palabra clave, no leer entero).
 
+## 18-dic: publicado WhatsApp, correos, calendario y avisos a asesores (autorizado por Felipe)
+- SQL 144 y 145 ya estaban aplicados; se aplicaron 146 (cola de avisos a asesores) y 147 (reloj `avisos-asesor`, cada minuto). Siguen dormidos: no encolan nada hasta que WhatsApp esté en «nuevo», haya `plantilla_avisos_asesor` aprobada por Meta y el correo salga de modo pruebas.
+- Funciones desplegadas: avisos-asesor, whatsapp-webhook, whatsapp-enviar, enviar-correo-cita, enviar-correo-propietario, enviar-encuesta-cliente, calendario-ics, recuperar-contrasena, recordar-cliente, gestion-accesos, marcar-inmueble-no-disponible, notificar-cambio-cita. Todas rechazan llamadas sin credencial.
+- Front: pestañas con aspecto de botón y «Casos» ahora se llama «Trámites». Ensayo local: `npm run ensayo`.
+- Pendiente externo: plantilla de avisos a asesores en Meta (luego guardarla en `plantilla_avisos_asesor`), fecha de salida, apagar `correo_modo_pruebas` (solo con orden de Felipe).
+- Ojo: hay dos SQL con número 150 (`150-aviso-automatico-cambios` aplicado y `150-sedi-api-vault` de la sesión de SEDI, sin aplicar): renumerar el segundo a 151 antes de aplicarlo.
+
 ## Carpetas y Git
 - Unificado: lo publicado (módulo Casos, rama `casos-inmuebles`) + el trabajo local. Trabajar solo en `agenda-inmobiliaria`; no seguir editando en `agenda-inmobiliaria-casos` ni `agenda-chatgpt`.
 - Git fallaba por `desktop.ini` que Google Drive crea dentro de `.git` (respaldo en `Documents/respaldo-git-desktop-ini-2026-12-02`). Si vuelve: la causa es que Drive sincroniza Documents.

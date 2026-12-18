@@ -1,3 +1,4 @@
+import { destinoCita } from '../_shared/destino-cita.ts';
 // Edge Function: recordar-cliente
 // La llama pg_cron cada hora (ver sql/062) con el encabezado `x-cron-secreto` (CRON_ENCUESTAS_SECRETO). verify_jwt = false.
 // Un día antes, le manda al CLIENTE que va a visitar un inmueble un correo con el botón «Confirmo que asistiré».
@@ -91,7 +92,8 @@ Deno.serve(async (req) => {
       const { config, password } = cacheEmpresa.get(c.empresa_id)!;
       if (!config?.correo_smtp_host || !config.correo_remitente_email || !password) { omitidos++; continue; }
       const modoPruebas = config.correo_modo_pruebas !== false;
-      const destino = modoPruebas ? config.correo_pruebas_destino || c.cliente_email : c.cliente_email;
+      const destino = destinoCita(modoPruebas, config.correo_pruebas_destino, c.cliente_email, false);
+      if (!destino) { omitidos++; continue; }
 
       // Se reserva la marca ANTES de enviar para que dos corridas seguidas no manden el correo dos veces.
       const { data: reservada } = await admin.from('agenda_citas').update({ cliente_recordado_en: new Date().toISOString() })

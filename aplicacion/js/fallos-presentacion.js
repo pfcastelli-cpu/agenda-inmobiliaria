@@ -1,6 +1,6 @@
 import { escapar as esc, fechaHora } from './soporte-comun/formato.js';
 export const ESTADOS_FALLO={abierto:'Abierto',en_revision:'En revisión',resuelto:'Resuelto'};
-const DESCRIPCIONES={CORREO_NO_ENVIADO:'No se pudo enviar un correo',JS_ERROR:'La pantalla encontró un error',JS_PROMESA_RECHAZADA:'Una operación de la pantalla no terminó',RED_NO_DISPONIBLE:'No se pudo conectar con el servicio',HTTP_ERROR:'El servicio rechazó una operación',PORTAL_ERROR:'No se pudo completar una acción de la visita',PROPUESTA_NO_DISPONIBLE:'La hora propuesta dejó de estar disponible',PRUEBA_REGISTRO:'Comprobación del registro de fallos'};
+const DESCRIPCIONES={CORREO_NO_ENVIADO:'No se pudo enviar un correo',JS_ERROR:'La pantalla encontró un error',JS_PROMESA_RECHAZADA:'Una operación de la pantalla no terminó',RED_NO_DISPONIBLE:'La solicitud terminó sin respuesta',HTTP_ERROR:'El servicio rechazó una operación',PORTAL_ERROR:'No se pudo completar una acción de la visita',PROPUESTA_NO_DISPONIBLE:'La hora propuesta dejó de estar disponible',PRUEBA_REGISTRO:'Comprobación del registro de fallos'};
 export function tarjetaFallo(f,notas={}) {
   return `<article class="fs-fallo" aria-labelledby="fs-titulo-${esc(f.id)}">
     <div class="fs-cabecera"><div><h3 id="fs-titulo-${esc(f.id)}">${esc(DESCRIPCIONES[f.codigo]||f.codigo)}</h3>

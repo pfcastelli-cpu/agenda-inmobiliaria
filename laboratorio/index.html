@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ensayo local | Agenda</title>
+<style>
+:root{--tema-fondo:#f1f5f6;--empresa-texto:#163349;--empresa-accion:#126652;--tema-panel:white;--tema-borde:#dae3e6;--tema-aviso:#973714}
+body{font:1rem/1.5 system-ui;color:var(--empresa-texto);background:var(--tema-fondo);margin:0}
+main{max-width:860px;margin:5vh auto;padding:1rem}section{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
+article{background:var(--tema-panel);border:1px solid var(--tema-borde);border-radius:16px;padding:1.5rem}
+h1,h2,h3,p{margin:0 0 1rem}h2,h3{font-size:1.25rem}small,strong{color:var(--empresa-accion)}small{font-weight:700;letter-spacing:.1em}
+button{font:inherit;background:var(--empresa-accion);color:var(--tema-panel);padding:.6em 1em;border:none;border-radius:9px;cursor:pointer}label{display:block;margin-bottom:1rem}input{accent-color:var(--empresa-accion)}
+li{display:flex;justify-content:space-between;border-top:1px solid var(--tema-borde);padding:.65rem 0;gap:.5rem}ul{padding:0;margin:0}b{color:var(--tema-aviso)}[role=status]{margin-top:1rem}
+</style>
+<main><small>PATRIMONIOS · ENSAYO LOCAL</small><h1>Disponibilidad del lunes</h1>
+<p>Datos ficticios. Los cambios se pierden al cerrar el servidor. No se envían correos ni se reservan citas.</p>
+<section><article><div id="control"></div><p role="status"></p></article>
+<article><h2>Visitas de una hora</h2><p>Lunes no festivo · Hora de Bogotá</p><ul></ul></article></section></main>
+<script type="module" src="/vista.js"></script></html>

@@ -1,3 +1,4 @@
+import { destinoCita } from '../_shared/destino-cita.ts';
 import { correoBase } from '../_shared/plantilla-correo.ts';
 // Edge Function: marcar-inmueble-no-disponible
 // Se llama desde la ficha del inmueble cuando ya no está disponible (se
@@ -458,12 +459,16 @@ Deno.serve(async (req) => {
     // DTSTART/DTEND que llevaba la invitación original y así poder cancelarla.
     const { data: citaOriginal } = await admin
       .from('agenda_citas')
-      .select('fecha, hora_inicio, hora_fin')
+      .select('fecha, hora_inicio, hora_fin, es_prueba')
       .eq('id', citaId)
       .maybeSingle();
 
     const destinatarioReal = clienteEmail;
-    const destinatarioEnvio = modoPruebas ? config?.correo_pruebas_destino || destinatarioReal : destinatarioReal;
+    const destinatarioEnvio = destinoCita(modoPruebas, config?.correo_pruebas_destino, destinatarioReal, citaOriginal?.es_prueba !== false);
+    if (!destinatarioEnvio) {
+      await registrarLog(admin, { empresa_id: inmueble.empresa_id, cita_id: citaId, destinatario_tipo: 'cliente', destinatario_email: null, asunto: null, estado: 'omitido', detalle_error: 'No hay destino seguro para esta cancelación.', modo_pruebas: modoPruebas });
+      continue;
+    }
     const asunto = `Lamentamos informarte: el inmueble Nº ${inmueble.numero_inmueble} ya no está disponible`;
 
     const html = correoBase(marca, { titulo: 'Tu visita fue cancelada', tema: 'cambio', modoPruebas, destinatarioReal, cuerpo: `      <p style="color:#4d4d4d;text-align:justify;font-size:15px;line-height:1.65;margin:0 0 14px">Hola ${escaparHtml(fila.cliente_nombre) || ''}, te escribimos porque el inmueble que ibas a visitar${citaOriginal ? ` el ${escaparHtml(formatearFecha(citaOriginal.fecha))} a las ${escaparHtml(formatearHora(citaOriginal.hora_inicio.slice(0, 5)))}` : ''} (Nº ${inmueble.numero_inmueble}, ${escaparHtml(direccionInmueble)}${ciudadTexto ? ', ' + escaparHtml(ciudadTexto) : ''}) ${escaparHtml(etiquetaMotivo)}, así que ya no está disponible para visitas.</p>
