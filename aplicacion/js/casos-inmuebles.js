@@ -59,7 +59,7 @@ export function clasificarTerminacion(d = {}) {
   return { clave: 'acuerdo', texto: 'ACUERDO (la entrega no coincide con el vencimiento)', color: '#B26A00' };
 }
 
-/** Abre «Casos» directamente en una pestaña (por ejemplo la de Asambleas desde el menú). */
+/** Abre «Trámites» directamente en una pestaña (por ejemplo la de Asambleas desde el menú). */
 export function abrirCasosEn(sub) { if (TIPOS[sub]) { ui.sub = sub; ui.abierto = null; ui.nuevo = false; } }
 export function reiniciarCasos() { reiniciarCorreos(); Object.assign(ui, { sub: 'terminacion', ver: 'vigentes', texto: '', abierto: null, nuevo: false, mensaje: '', f: filtrosIniciales() }); }
 
@@ -76,11 +76,15 @@ export async function renderCasos(ctx) {
 
 function cabecera(ctx, pendientesSedi) {
   const { icon } = ctx;
-  const pest = [...Object.entries(TIPOS), ['correos', 'Correos por inmueble'], ['cola', 'Sincronizar con Sedi'], ['ia', 'Ajustes de IA']]
-    .map(([v, t]) => `<button type="button" class="v-btn ${ui.sub === v ? 'v-primary' : 'v-quiet'}" data-caso-sub="${v}">${t}${v === 'cola' && pendientesSedi ? ` <span class="v-contador">${pendientesSedi}</span>` : ''}</button>`).join('');
-  return `<div class="v-top"><div><div class="v-eyebrow">Inmuebles</div><h2>Casos</h2></div>
-    <button type="button" class="v-btn v-primary" data-caso-nuevo>${icon('plus')}Nuevo caso</button></div>
-    <div class="v-pesta" role="tablist" aria-label="Tipos de caso" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${pest}</div>`;
+  const boton = ([v, t]) => {
+    const activa = ui.sub === v;
+    const n = v === 'cola' && pendientesSedi ? pendientesSedi : 0;
+    return `<button type="button" role="tab" class="v-btn ${activa ? 'v-primary' : 'v-quiet'}" data-caso-sub="${v}" aria-selected="${activa}"${n ? ` aria-label="${t}, ${n} pendientes"` : ''}>${t}${n ? ` <span class="v-contador" aria-hidden="true">${n}</span>` : ''}</button>`;
+  };
+  const pest = Object.entries(TIPOS).map(boton).join('') + '<span class="v-pesta-sep" role="separator" aria-hidden="true"></span>' + [['correos', 'Correos por inmueble'], ['cola', 'Sincronizar con Sedi'], ['ia', 'Ajustes de IA']].map(boton).join('');
+  return `<div class="v-top"><div><div class="v-eyebrow">Inmuebles</div><h2>Trámites</h2></div>
+    <button type="button" class="v-btn v-primary" data-caso-nuevo>${icon('plus')}Nuevo trámite</button></div>
+    <div class="v-pesta" role="tablist" aria-label="Secciones de Trámites">${pest}</div>`;
 }
 
 function enlazarCabecera(ctx) {
@@ -157,7 +161,7 @@ async function pintarLista(ctx) {
     ${vencidos ? `<p style="margin-top:12px;color:#B3261E;font-weight:600">${vencidos} vencido(s)</p>` : ''}
     ${hist ? informeMensual(filas, escape) : ''}
     ${filas.length === 0 && ui.texto.trim() ? `<div class="v-empty" style="margin-top:16px"><h3>Sin resultados para «${escape(ui.texto.trim())}»</h3><p style="margin-top:8px">Pruebe con el N° del inmueble o parte de la dirección.${ui.ver === 'vigentes' && nFinal ? ' <button type="button" class="v-btn" id="caso-ver-todos">Buscar también en finalizados</button>' : ''}</p></div>`
-      : filas.length === 0 ? `<div class="v-empty" style="margin-top:16px"><h3>Sin ${TIPOS[ui.sub].toLowerCase()} registrados</h3><p style="margin-top:8px">Use «Nuevo caso» para agregar uno.</p></div>`
+      : filas.length === 0 ? `<div class="v-empty" style="margin-top:16px"><h3>Sin ${TIPOS[ui.sub].toLowerCase()} registrados</h3><p style="margin-top:8px">Use «Nuevo trámite» para agregar uno.</p></div>`
       : (ui.sub === 'terminacion' || ui.sub === 'asamblea' || ui.sub === 'mantenimiento' || ui.sub === 'pqr') ? panorama(ui.sub, filas, ui.f, escape, hoy)
       : `<div style="display:grid;gap:10px;margin-top:14px">${filas.map((c) => tarjeta(ctx, c, hoy)).join('')}</div>`}
     ${htmlPorClasificar(porClasificar, escape)}`;
@@ -262,7 +266,7 @@ function camposPorTipo(tipo) {
 
 function formularioNuevo() {
   return `<form id="caso-form" class="v-card" style="margin-top:14px;padding:16px;border:1px solid var(--v-line);border-radius:12px">
-    <h3>Nuevo caso</h3>
+    <h3>Nuevo trámite</h3>
     <p class="v-note">Busque el inmueble por su dirección y el formulario se llena solo con lo que ya sabemos (contrato, correos recibidos, fechas). Revise y corrija lo que haga falta. No pegue nombres, cédulas, celulares ni correos de clientes: eso se queda en Sedi.</p>
     <label class="v-field" style="margin-top:10px">Inmueble (escriba parte de la dirección o el número)<input id="nc-inmueble" class="v-input" list="nc-inmuebles" autocomplete="off" placeholder="Ej.: Montiel, Lagartos, 344…"></label><datalist id="nc-inmuebles">${listaInmuebles().map((i) => `<option value="${escapeAttr(i.direccion)} (N° ${i.cod})"></option>`).join('')}</datalist><p id="nc-precarga" class="v-note" role="status" style="margin:6px 0 0"></p>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:10px">

@@ -198,7 +198,7 @@ function enlazar(el, ctx, caso, rows, st, repintar, alEnviar) {
       st.redactor.cargando = false;
       if (error || !data || !data.ok) {
         const m = data && data.motivo;
-        st.redactor.mensaje = m === 'sin_clave' ? 'Falta la clave de IA de la empresa (Casos → Ajustes de IA). Mientras tanto puede escribir el mensaje a mano.' : m === 'apagada' ? 'La IA está apagada en los ajustes. Puede escribir el mensaje a mano.' : 'La IA no pudo redactar ahora. Intente de nuevo o escriba el mensaje a mano.';
+        st.redactor.mensaje = m === 'sin_clave' ? 'Falta la clave de IA de la empresa (Trámites → Ajustes de IA). Mientras tanto puede escribir el mensaje a mano.' : m === 'apagada' ? 'La IA está apagada en los ajustes. Puede escribir el mensaje a mano.' : 'La IA no pudo redactar ahora. Intente de nuevo o escriba el mensaje a mano.';
       } else {
         const r = data.resultado; st.asunto = r.asunto || st.asunto; st.secciones = r.parrafos.map((t, i) => ({ id: 'r' + (i + 1), titulo: 'Párrafo ' + (i + 1), texto: t, activa: true }));
         st.ia = null; st.redactor.mensaje = 'Borrador listo' + (data.modelo ? ' (' + data.modelo + ')' : '') + '. Léalo, corríjalo si hace falta y revise abajo antes de enviar.';

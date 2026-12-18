@@ -188,7 +188,7 @@ export function iniciarAgendaReal(acceso) {
   if (insignia) insignia.textContent = 'Datos reales';
   const pie = root.querySelector('.v-footnote');
   if (pie) pie.textContent = 'Datos reales · las citas y cancelaciones quedan guardadas';
-  const ETIQUETAS_NAV = { agenda: 'Agenda', properties: 'Inmuebles', team: 'Mi equipo', informes: 'Informes', bitacora: 'Historial de cambios', pendientes: 'Por atender', asambleas: 'Asambleas', casos: 'Casos', leads: 'Leads', estudios: 'Estudios', soporte: 'Ayuda', disponibilidad: 'Mi disponibilidad', whatsapp: 'WhatsApp', propietarios: 'Propietarios', salud: 'Salud', auditoria: 'Seguridad' };
+  const ETIQUETAS_NAV = { agenda: 'Agenda', properties: 'Inmuebles', team: 'Mi equipo', informes: 'Informes', bitacora: 'Historial de cambios', pendientes: 'Por atender', asambleas: 'Asambleas', casos: 'Trámites', leads: 'Leads', estudios: 'Estudios', soporte: 'Ayuda', disponibilidad: 'Mi disponibilidad', whatsapp: 'WhatsApp', propietarios: 'Propietarios', salud: 'Salud', auditoria: 'Seguridad' };
   root.querySelectorAll('[data-view]').forEach((b) => {
     // El icono puede ser aún <i data-lucide> o ya el <svg> en que Lucide lo convirtió (si esta función corre otra vez): se conserva en ambos casos.
     const textoIcono = b.querySelector('i, svg');
@@ -819,7 +819,7 @@ function pestanasPendientes() {
   return `<div class="v-pesta" role="tablist" aria-label="Pendientes">${GRUPO_PENDIENTES.map(([v, t]) => `<button type="button" role="tab" data-view="${v}" class="v-btn ${state.view === v ? 'v-primary' : 'v-quiet'}" aria-selected="${state.view === v}">${t}${v === 'propietarios' ? '<span class="v-contador" data-contador-propietarios hidden></span>' : ''}</button>`).join('')}</div>`;
 }
 let renderSeq = 0;
-const NOMBRES_VISTA = { negociaciones: 'Propuestas de compra', auditoria: 'Seguridad', propietarios: 'Solicitudes de propietarios', salud: 'Estado de inmuebles', agenda: 'Agenda', interna: 'Agenda', properties: 'Inmuebles', team: 'Mi equipo', informes: 'Informes', bitacora: 'Historial de cambios', pendientes: 'Por atender', asambleas: 'Asambleas', casos: 'Casos', leads: 'Leads', reserva: 'Reservar cita', exito: 'Reservar cita' };
+const NOMBRES_VISTA = { negociaciones: 'Propuestas de compra', auditoria: 'Seguridad', propietarios: 'Solicitudes de propietarios', salud: 'Estado de inmuebles', agenda: 'Agenda', interna: 'Agenda', properties: 'Inmuebles', team: 'Mi equipo', informes: 'Informes', bitacora: 'Historial de cambios', pendientes: 'Por atender', asambleas: 'Asambleas', casos: 'Trámites', leads: 'Leads', reserva: 'Reservar cita', exito: 'Reservar cita' };
 let vistaAnteriorSoporte = 'agenda';
 
 async function render() {

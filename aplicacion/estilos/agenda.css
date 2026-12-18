@@ -570,8 +570,24 @@ table.v-tabla-res td[data-label="#"]::before, table.ad-tabla td[data-label="#"]:
 /* Contador de pendientes en el menú (Propietarios) */
 .v-contador{display:inline-block;min-width:20px;margin-left:6px;padding:1px 7px;border-radius:999px;background:#b3261e;color:#fff;font-size:12px;font-weight:700;line-height:18px;text-align:center}
 .v-contador[hidden]{display:none}
-.v-pesta{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
-.v-pesta .v-btn{min-height:40px}
+/* Pestañas (Trámites, Por atender, Leads): un carril con botones visibles. Solo variables de marca (--empresa-*, --v-*). */
+#visita-app .v-pesta{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;margin:0 0 16px;padding:6px;background:var(--v-bg);border:1px solid var(--v-line);border-radius:4px 16px 16px 16px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+#visita-app .v-pesta::-webkit-scrollbar{display:none}
+#visita-app .v-pesta .v-btn{flex:0 0 auto;min-height:44px;padding:0 16px;scroll-snap-align:start;white-space:nowrap;color:var(--v-blue);background:var(--v-surface);border:1px solid var(--v-line);border-radius:4px 12px 12px 12px;box-shadow:0 1px 2px rgb(0 0 0/.06);transition:background .15s,border-color .15s,box-shadow .15s}
+#visita-app .v-pesta .v-btn:hover{background:var(--v-tint);border-color:var(--empresa-accion,var(--v-blue))}
+#visita-app .v-pesta .v-btn:active{transform:translateY(1px);box-shadow:none}
+#visita-app .v-pesta .v-btn:focus-visible{outline:3px solid var(--v-blue);outline-offset:2px}
+#visita-app .v-pesta .v-btn.v-primary,#visita-app .v-pesta .v-btn[aria-selected="true"]{background:var(--empresa-principal,#1a2c45);border-color:var(--empresa-principal,#1a2c45);color:#fff;box-shadow:inset 0 -3px 0 var(--empresa-accion,#00a9a5),0 2px 6px rgb(0 0 0/.18)}
+#visita-app .v-pesta .v-btn.v-primary:hover,#visita-app .v-pesta .v-btn[aria-selected="true"]:hover{background:var(--empresa-principal,#1a2c45);border-color:var(--empresa-principal,#1a2c45)}
+#visita-app .v-pesta .v-btn:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
+#visita-app .v-pesta .v-contador{margin:0;min-width:22px;padding:1px 7px;background:var(--v-red);color:var(--v-surface);font-size:12px;font-weight:700;line-height:18px}
+#visita-app .v-pesta .v-btn.v-primary .v-contador,#visita-app .v-pesta .v-btn[aria-selected="true"] .v-contador{background:#fff;color:var(--v-red)}
+/* Separa los tipos de trámite de las herramientas (Correos, Sincronizar, Ajustes) */
+#visita-app .v-pesta-sep{flex:0 0 1px;align-self:stretch;margin:6px 4px;background:var(--v-line)}
+@media (max-width:860px){
+  #visita-app .v-pesta{flex-wrap:nowrap;overflow-x:auto;scroll-snap-type:x proximity;margin-inline:-22px;border-radius:0;border-inline:0;padding-inline:22px;mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent)}
+}
+@media (prefers-reduced-motion:reduce){#visita-app .v-pesta .v-btn{transition:none}}
 
 /* Barra inferior con 8–9 botones: cada uno con su ancho, sin que el texto se monte; si no caben, se desliza */
 @media (max-width: 860px) {
