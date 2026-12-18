@@ -349,7 +349,7 @@ export async function renderWhatsapp({ el, supabase, empresaId, escape, toast, p
       <div class="wa-enlaces" aria-label="Enlaces rápidos"><span>Enviar enlace:</span><button type="button" class="wa-sec-btn" id="wa-enl-consignar" title="Enlace para que un propietario consigne su inmueble">🏡 Consignar inmueble</button><span class="wa-enl-cita"><input id="wa-enl-num" type="text" inputmode="numeric" maxlength="8" placeholder="Nº inmueble" aria-label="Número del inmueble"><button type="button" class="wa-sec-btn" id="wa-enl-cita" title="Enlace para ver el inmueble y agendar la visita">📅 Agendar visita</button></span></div>` : ''}</div>` : ''}
       ${poder && ventana ? '<div id="wa-revision" class="wa-revision" hidden></div>' : ''}
       ${poder ? (ventana ? `<form id="wa-form" class="wa-form"><button type="button" class="wa-mas-btn" id="wa-mas-btn" aria-label="Más acciones" title="Etiquetas, ofrecer inmuebles y enlaces">＋</button><textarea id="wa-texto" rows="1" maxlength="4000" placeholder="Escribe un mensaje. Al enviar, la IA queda en pausa en este chat." aria-label="Mensaje"></textarea><button class="wa-enviar" type="submit" aria-label="Enviar">➤</button></form>`
-        : `<div class="wa-form wa-fuera"><p>Pasaron más de 24 horas desde el último mensaje del cliente: WhatsApp solo deja enviar una <strong>plantilla aprobada</strong>.</p>${plantillas.length ? `<select id="wa-plant" aria-label="Plantilla">${plantillas.map((p, i) => `<option value="${i}">${esc(p.nombre)} — ${esc(String(p.texto || '').slice(0, 60))}</option>`).join('')}</select><div id="wa-pars"></div><button type="button" id="wa-env-plant">Enviar plantilla</button>` : '<p>Aún no hay plantillas registradas (Ajustes e interruptor).</p>'}</div>`) : '<p class="wa-solo-ver">Solo puedes ver esta conversación.</p>'}`;
+        : `<div class="wa-form wa-fuera"><p>Pasaron más de 24 horas desde el último mensaje del cliente: WhatsApp solo deja enviar una <strong>plantilla aprobada</strong>.</p>${plantillas.length ? `<label class="wa-etq" for="wa-plant">Plantilla aprobada por WhatsApp</label><select id="wa-plant">${plantillas.map((p, i) => `<option value="${i}">${esc(String(p.nombre || '').replace(/_/g, ' '))}</option>`).join('')}</select><div class="wa-vista-caja"><span class="wa-etq">Así lo recibirá el cliente</span><div id="wa-vista" class="wa-vista" aria-live="polite"></div><small class="wa-nota">Texto fijo aprobado por Meta: no se puede cambiar. Solo se llenan los espacios resaltados.</small></div><div id="wa-pars"></div><button type="button" id="wa-env-plant">Enviar plantilla</button>` : '<p>Aún no hay plantillas registradas (Ajustes e interruptor).</p>'}</div>`) : '<p class="wa-solo-ver">Solo puedes ver esta conversación.</p>'}`;
     const alternarMas = () => { const p = hilo.querySelector('#wa-mas'); if (!p) return; p.hidden = !p.hidden; st.masAbierto = !p.hidden; };
     hilo.querySelector('#wa-mas-btn')?.addEventListener('click', alternarMas);
     hilo.querySelector('#wa-herr-btn')?.addEventListener('click', alternarMas);
@@ -556,11 +556,26 @@ export async function renderWhatsapp({ el, supabase, empresaId, escape, toast, p
       const pintarPars = () => {
         const p = plantillas[Number(sel.value)];
         const n = Math.max(0, ...(String(p?.texto || '').match(/\{\{(\d+)\}\}/g) || []).map((x) => Number(x.replace(/\D/g, ''))));
-        hilo.querySelector('#wa-pars').innerHTML = Array.from({ length: n }, (_, i) => `<input class="wa-par" placeholder="Valor de {{${i + 1}}}" aria-label="Valor ${i + 1}">`).join('');
+        hilo.querySelector('#wa-pars').innerHTML = Array.from({ length: n }, (_, i) => `<label class="wa-etq" for="wa-par-${i}">Espacio ${i + 1} de ${n}</label><input id="wa-par-${i}" class="wa-par" placeholder="Escribe el dato que va en el espacio ${i + 1}" aria-label="Espacio ${i + 1}">`).join('');
+        hilo.querySelectorAll('.wa-par').forEach((input) => input.addEventListener('input', pintarVista));
+        pintarVista();
+      };
+      // Muestra el texto completo de la plantilla, con los espacios resaltados y rellenados en vivo.
+      const pintarVista = () => {
+        const p = plantillas[Number(sel.value)];
+        const valores = [...hilo.querySelectorAll('.wa-par')].map((i) => i.value.trim());
+        const html = String(p?.texto || `Plantilla ${p?.nombre || ''}`).split(/(\{\{\d+\}\})/).map((t) => {
+          const m = /^\{\{(\d+)\}\}$/.exec(t);
+          if (!m) return esc(t);
+          const v = valores[Number(m[1]) - 1];
+          return `<mark class="wa-hueco${v ? ' wa-lleno' : ''}">${esc(v || `[espacio ${m[1]}]`)}</mark>`;
+        }).join('');
+        hilo.querySelector('#wa-vista').innerHTML = html;
       };
       if (seleccion !== undefined && plantillas[Number(seleccion)]) sel.value = seleccion;
       sel.addEventListener('change', pintarPars); pintarPars();
       hilo.querySelectorAll('.wa-par').forEach((input,i) => { input.value = valores[i] || ''; });
+      pintarVista();
       hilo.querySelector('#wa-env-plant').addEventListener('click', async (evento) => {
         const p = plantillas[Number(sel.value)];
         const parametros = [...hilo.querySelectorAll('.wa-par')].map((i) => i.value.trim());
