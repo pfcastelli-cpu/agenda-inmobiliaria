@@ -1,6 +1,6 @@
 # Estado actual
 
-Actualizado: 02-dic-2026. Detalle anterior: `docs/historico/ESTADO-2026-12-02-completo.md` (buscar por palabra clave, no leer entero).
+Actualizado: 16-dic-2026. Detalle anterior: `docs/historico/ESTADO-2026-12-02-completo.md` (buscar por palabra clave, no leer entero).
 
 ## Carpetas y Git
 - Unificado: lo publicado (módulo Casos, rama `casos-inmuebles`) + el trabajo local. Trabajar solo en `agenda-inmobiliaria`; no seguir editando en `agenda-inmobiliaria-casos` ni `agenda-chatgpt`.
@@ -25,7 +25,6 @@ Actualizado: 02-dic-2026. Detalle anterior: `docs/historico/ESTADO-2026-12-02-co
 
 ## Importar citas
 - `importar-contacto.js` (.ics) y `sincronizacion/importar-calendar-y-bot.gs` traen nombre, celular y correo. Importador .ics no probado con un archivo real.
-- Script nuevo pegado y guardado en Apps Script (2-dic). `PRUEBA_agendaEnSeco()`: Bogotá 46, Medellín 0, Barranquilla 19; 2 sin inmueble; 0 sin asesor. No se ha corrido `importarCitasAAgenda()`.
 - Publicado 2-dic: casillas de la ventana de opciones y envío de prueba que no gasta el del interesado. Correo de opciones enviado en pruebas con sesión real (registrado como enviado; el lead quedó sin marcar).
 - Ojo: el 2-dic solo 6 apartamentos en arriendo en Bogotá figuraban disponibles.
 
@@ -40,9 +39,8 @@ Actualizado: 02-dic-2026. Detalle anterior: `docs/historico/ESTADO-2026-12-02-co
 ## Casos: ver el pasado (publicado 2-dic)
 - La vista normal de Casos ahora incluye lo de los últimos 3 meses (`casos-inmuebles.js`, `casos-panorama.js`). Probado con datos de ejemplo; 104/104 y build OK. Los correos archivados empiezan a finales de agosto de 2026.
 
-## LOCAL sin publicar (2-dic, noche): Leads y puente con Calendar
+## LOCAL sin publicar (2-dic, noche): Leads y WhatsApp
 - Leads: botón «Enviar correo para agendar» (`responder-lead` con `invitar`, sin desplegar), marcas «enviado» / «ya agendó», enlace de reserva en el mensaje de WhatsApp Web (`leads-invitacion.js`).
-- `sincronizacion/puente-calendar.gs` (dos sentidos, cada 10 min) + ajuste del importador: pegar ambos en «SEDI A SUPABASE», quitar `IMPORTAR_DESDE` o poner hoy, `PRUEBA_puenteEnSeco()` → `puenteCalendar()` → `activarPuente()`. No instalado. Los bloqueos de Calendar sin datos de cliente ni inmueble no se importan.
 - Número 3CX (304 330 9619) cargado en las 9 ciudades de WhatsApp; mostrarlo una sola vez requiere redesplegar `whatsapp-webhook` y `whatsapp-respaldo`.
 - 108/108 y build OK; Leads probado solo en `leads-demo.html`.
 
@@ -80,11 +78,32 @@ Actualizado: 02-dic-2026. Detalle anterior: `docs/historico/ESTADO-2026-12-02-co
 - HALLAZGO probado como Luis (rollback): mover y cancelar su propia cita «funcionan» pero NO cambian nada (la política `citas_edicion` frena el UPDATE en silencio; la app manda solicitante=null). Captación tampoco le devuelve horarios.
 - `sql/142-asesor-mover-cancelar-captacion.sql` APLICADO en producción: mover/cancelar/permiso en SECURITY DEFINER (el asesor se identifica por su sesión) + `agenda_sugerir_horarios_captacion_ciudad_asesor`. Probado con rollback: Luis mueve y cancela lo suyo, no puede cancelar lo de Laura, el administrador igual que antes y la captación le devuelve horarios suyos. `captacion-horarios.js` (LOCAL, sin commit) ya llama a la función nueva. Quedan además versiones viejas sin uso de `agenda_crear_cita_interna` (14 args).
 
+## 18-dic: cambios de publicación de propietarios (SQL 148 y 149 APLICADOS en producción con permiso de Felipe; front y función SIN publicar)
+- Origen: una propietaria sacó una segunda alcoba y nadie actualizó el anuncio. Lo que ChatGPT dijo haber hecho (prototipo, extensión de Chrome, robot) NO existe en el proyecto; lo único comprobado es que SEDI tiene guardada la descripción del inmueble 691 (parques Cedro Golf).
+- Hecho en local: `sql/149-cambios-publicacion.sql` (solicitudes, portales, historial, contactos autorizados como huella; reglas en la base), pestaña «Cambios de publicación» en Por atender (`cambios-publicacion.js`, `cambios-publicacion-logica.js`), función `avisar-cambio-publicacion` (con JWT, solo sintaxis revisada, sin Deno para tipos) y `docs/ROBOT-SEDI-PUBLICACIONES.md`.
+- Probado: `laboratorio/cambios.test.mjs` (7, SQL 149 en base efímera) y `cambios-logica.test.mjs` (4); build OK. NO probado con red ni con la pantalla real.
+- Aplicados el 18-dic: SQL 148 (informes) y 149 (tablas con RLS, funciones SECURITY DEFINER; sin filas aún). Falta con permiso de Felipe: desplegar `avisar-cambio-publicacion` (con JWT), push del front. Falta el robot (necesita pantalla de SEDI y usuario dedicado) y decidir de dónde salen los contactos autorizados del propietario (hoy se cargan a mano).
+- Reglas: se aprueba sola solo si el contacto está registrado y el cambio es de descripción o características; precio, fotos, estado y «otro» los valida una persona; no se avisa al propietario con portales sin verificar.
+
 ## Salida a producción
-- Paralelo con Calendar: solo va de Calendar a la plataforma. La copia horaria (`importarCitasCalendar`) es anónima, para informes, y NO bloquea horarios; `importarCitasAAgenda()` trae citas completas y no tiene activador. Si se mueve en la plataforma una cita importada, el importador la devuelve a la hora de Calendar. No quitar una ciudad de `CALENDARIOS` (cancelaría sus citas futuras importadas).
-- Plan y pruebas: `docs/PLAN-SALIDA-PRODUCCION.md`. Modo de pruebas de correo ACTIVO; WhatsApp en «pruebas»; Laura y Luisa sin acceso.
+- Salida conjunta. Puente bidireccional activo desde el 15-dic según entrega anterior. SQL 144 aplicada. En SEDI A SUPABASE, Código.gs reúne importar-calendar-y-bot.gs, puente-calendar.gs y sincronizador-calendar.gs. IMPORTAR_DESDE quitada. Histórico 2026 +545 (860 a 1.405). Pruebas reales previas de creación, cambio y cancelación en ambos sentidos. No repetir la importación inicial ni reinstalar activadores del plan antiguo. Mantener el puente durante la transición.
+- Consulta del 16-dic al 15-mar inclusive. Coinciden las 12 citas individuales por identificador, horario y asesor (10 en Bogotá, 2 en Barranquilla y 0 en Medellín). Se excluyen repeticiones detectadas, eventos de todo el día y pruebas de plataforma. Revisar 35 históricos con igual horario, 34 vínculos sin evento, una diferencia de duración y 101 registros sin inmueble identificado. Pendientes AVISO_CORREO, cuota diaria, validar y aplicar SQL 148, verificar duplicados con Luis, primeros ingresos y supervisores.
+- SQL 145 aplicado en producción el 16-dic con permiso de Felipe. Patrimonios bloquea los lunes de 09:00 a 10:00 hora de Bogotá en todas las ciudades excepto festivos. Consulta posterior del 21-dic: 210 cruces en 70 inmuebles pasaron a 0, con 803 opciones restantes. Verificados los límites, el martes y la excepción del lunes festivo 11-ene-2027. Sin citas movidas. Correo en pruebas. El interruptor visual sigue local. Felipe excluyó la reserva antigua del alcance.
+- Importador local de intereses. Al consultar había 60 filas pendientes (390 a 449), 48 con número interno, 11 sin código y una de portal. Códigos desconocidos quedan sin asignar con aviso en el registro. Con autorización posterior actualizar Código.gs completo, ejecutar PRUEBA_interesesEnSeco(), verificar cursor y recuentos, importar y comprobar. No se recuperaron filas reales en esta etapa.
+- Local 16-dic. Cinco fallos abiertos en producción. Cuatro de red (latido, horarios, mantenimiento de soporte y vista previa) y una promesa rechazada sin contexto. Mejoras de diagnóstico, reintento único de consultas de horarios y vista previa, manejo de interrupciones en soporte y presencia. No dar por resueltos los históricos.
+- WhatsApp 14:19 del 16-dic. La base confirma tipo template, identificador de Meta y fallo posterior. El código anterior confundía 131047 con 131049 y no conservaba el código. Cambios locales en whatsapp-enviar, whatsapp-webhook y bandeja para distinguirlos, indicar entrega o lectura, respetar destinos de prueba y advertir si falla el registro. Repetir con permiso y comprobar en el teléfono tras publicar.
+- Solo local. Correo de citas, propietarios, cambios, cancelaciones por inmueble, encuestas y recordatorios sin salida al destinatario real por falta de buzón en pruebas. Revisar las demás funciones antes de ampliar el alcance. Avisos de cruces también en puenteRapido y sin marcar enviados si falla MailApp. Bitácora de borrado indica asesor asignado si no consta el calendario.
+- SQL 148 local para informes. Estima personas por correo normalizado, después teléfono y finalmente token. Contactos compartidos o diferentes por visita pueden alterar el conteo. Validar antes de aplicar.
+- 159/159 pruebas locales y compilación en memoria. Incluyen transporte simulado de Meta, estados por empresa, correo, cambios de citas y reversión en base efímera. No equivalen al recorrido público completo. Pendientes pruebas con red y ensayo de recuperación del servicio. Mensajes y producción sin cambios en esta revisión.
+- Plan y pruebas: `docs/PLAN-SALIDA-PRODUCCION.md`. Modo de pruebas de correo ACTIVO; WhatsApp en «pruebas» al consultar el 16-dic, cinco plantillas y un número de prueba. Laura y Luisa con cuentas activas vinculadas y perfil Asesor (16-dic). Invitaciones reenviadas el 16-dic a las 13:54 y 13:55. Bitácora verificada con los correos reales de ambas y modo general de pruebas activo. Pendientes recepción, primer ingreso y suscripción en los teléfonos.
 - Verificado 2-dic: aplicados SQL 084, 085, 092–096, 103, 110, 120–132; aplicado 133 (2-dic); NO aplicados 111 y 112. Verificación de correo en reservas: encendida. Cron: sin fallos en 7 días.
 - Pruebas automáticas 95/95 y build OK (2-dic).
+
+## Calendario y WhatsApp de asesores (16-dic)
+- Versión publicada, iPhone de Luis. Felipe confirmó que apareció la cita [PRUEBA], el cambio de 19:30 a 20:00 se vio tras refrescar manualmente y la cancelación de las 10:38 a. m. se reflejó automáticamente en unos 10 minutos. Una sola medición. Cita cancelada, sin borrar.
+- Publicadas gestion-accesos y recuperar-contrasena el 16-dic. En Patrimonios solo invitaciones, recuperación y suscripción personal llegan al correo de acceso del equipo. La bienvenida incluye el calendario individual. Recuperación sin ensayo real. Solo local, pendiente publicar el botón Enviar suscripción y la actualización de calendario-ics que excluye pruebas y solicita alarma 30 min antes de las confirmadas en calendario individual. Pendiente probar la alarma y medir cambios de hora sin refrescar. Ocultar el calendario viejo si hay duplicados. El código de identificación de inspección sigue por correo.
+- SQL 146 crea cola y campos por empresa. Sin plantilla queda apagada. Solo WhatsApp nuevo con correo fuera de pruebas y citas reales. Nueva para hoy, cambios, cancelación y reasignación. SQL 147 invoca avisos-asesor cada minuto si hay pendientes. No enviar automáticamente de nuevo si Meta no confirmó. Revisar fallido, procesando y omitido en agenda_avisos_asesor. Caducidad 30 min.
+- Pendiente autorización de publicación, verificar celulares y obtener plantilla de Meta con dos parámetros de cuerpo (tipo de novedad y horario), por ejemplo «Agenda de citas. {{1}}. Horario: {{2}}. Consulta los detalles en tu agenda». Configurar plantilla_avisos_asesor e idioma_avisos_asesor en agenda_whatsapp_config solo tras validar. Orden 146, avisos-asesor, 147, interfaz. Sin prueba real de entrega ni activación. No reenviar credenciales de calendario por WhatsApp.
 
 ## Pendientes de producto
 - Recordatorios de negociaciones; política de retención de datos; textos legales por validar con abogado.

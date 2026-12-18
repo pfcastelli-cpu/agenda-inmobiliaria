@@ -20,6 +20,7 @@ import { puede } from './permisos.js';
 import { mejorarTablas, subirGraficas } from './tablas-ordenables.js';
 import { renderAuditoria } from './auditoria.js';
 import { solicitudesTab, saludTab } from './admin-propietarios.js';
+import { renderCambios } from './cambios-publicacion.js';
 import { agregarBuscadorSelect, textoBusqueda } from './buscador-inmuebles.js';
 import { crearApiSoporte } from './soporte-comun/api.js';
 import { montarCampana } from './soporte-comun/campana.js';
@@ -208,7 +209,7 @@ export function iniciarAgendaReal(acceso) {
     if (b.dataset.view === 'pendientes') b.hidden = false;
     // Solicitudes de propietarios y salud de los inmuebles: administrador y coordinador.
     // Propietarios, Estudios y Salud ya no van en el menú: son pestañas dentro de Pendientes.
-    if (['propietarios', 'salud', 'estudios', 'negociaciones'].includes(b.dataset.view)) b.hidden = true;
+    if (['propietarios', 'cambios', 'salud', 'estudios', 'negociaciones'].includes(b.dataset.view)) b.hidden = true;
     // Asambleas ya no es un botón aparte: es una pestaña dentro de Casos (tenerlo dos veces confundía).
     if (b.dataset.view === 'asambleas') b.hidden = true;
     // Casos (terminaciones, mantenimientos, PQRs, asambleas): administración y coordinación.
@@ -780,7 +781,7 @@ function nav() {
     .forEach((b) => {
       if (!b.closest('.v-nav')) return; // las pestañas de Pendientes no son del menú lateral
       const activo = b.dataset.view === state.view || (state.view === 'reserva' && b.dataset.view === 'properties')
-        || (b.dataset.view === 'pendientes' && ['propietarios', 'estudios', 'salud', 'negociaciones'].includes(state.view))
+        || (b.dataset.view === 'pendientes' && ['propietarios', 'cambios', 'estudios', 'salud', 'negociaciones'].includes(state.view))
         || (b.dataset.view === 'informes' && ['bitacora', 'auditoria'].includes(state.view));
       if (activo) b.setAttribute('aria-current', 'page');
       else b.removeAttribute('aria-current');
@@ -794,7 +795,7 @@ function setView(view) {
   render();
 }
 
-const GRUPO_PENDIENTES = [['pendientes', 'Por atender'], ['propietarios', 'Solicitudes de propietarios'], ['estudios', 'Estudios de mercado'], ['negociaciones', 'Propuestas de compra'], ['salud', 'Estado de inmuebles']];
+const GRUPO_PENDIENTES = [['pendientes', 'Por atender'], ['propietarios', 'Solicitudes de propietarios'], ['cambios', 'Cambios de publicación'], ['estudios', 'Estudios de mercado'], ['negociaciones', 'Propuestas de compra'], ['salud', 'Estado de inmuebles']];
 // Pestañas del grupo «Informes»: cada una se muestra solo a quien tiene su permiso (misma regla que antes tenía cada botón del menú).
 const GRUPO_INFORMES = ['informes', 'bitacora', 'auditoria'];
 function pestanasInformes() {
@@ -848,6 +849,7 @@ async function render() {
       const cont = main().querySelector('#v-pend-cont');
       if (state.view === 'pendientes') { fijarTipoPendientes('all'); await renderPendientes({ el: cont, supabase, empresaId: contexto.empresaId, rol: contexto.rol, escape, icon, refreshIcons }); }
       else if (state.view === 'estudios') await renderEstudios({ el: cont, supabase, empresaId: contexto.empresaId, escape, icon, refreshIcons });
+      else if (state.view === 'cambios') { cont.innerHTML = '<section class="ad" id="v-cp-wrap"></section>'; await renderCambios({ el: cont.querySelector('#v-cp-wrap'), empresaId: contexto.empresaId, aviso: (t, malo) => toast(t), vigente: () => state.view === 'cambios' }); }
       else if (state.view === 'negociaciones') await renderPropuestasCompra({ el: cont, supabase, empresaId: contexto.empresaId, escape, icon, refreshIcons });
       else {
         cont.innerHTML = '<section class="ad" id="v-ad-wrap"></section>';
