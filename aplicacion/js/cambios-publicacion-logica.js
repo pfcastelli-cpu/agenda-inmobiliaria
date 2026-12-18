@@ -39,11 +39,11 @@ export function semaforo(cambio, ahora = new Date()) {
   return resta <= 3600000 ? 'amarillo' : 'verde';
 }
 
-/** ¿Se puede avisar al propietario? Solo con portales verificados (o marcados «no aplica» con motivo) y el aviso aún no enviado. */
+/** ¿Se puede avisar al propietario? Con al menos un anuncio verificado, el resto verificado o «no aplica» con motivo, y el aviso aún no enviado. */
 export function puedeAvisar(cambio, portales) {
   if (!cambio || cambio.estado !== 'verificada' || cambio.propietario_avisado_en) return false;
   if (!cambio.notificar_a) return false;
-  return (portales || []).length > 0 && (portales || []).every((p) => p.estado === 'verificado' || p.estado === 'no_aplica');
+  return (portales || []).some((p) => p.estado === 'verificado') && (portales || []).every((p) => p.estado === 'verificado' || p.estado === 'no_aplica');
 }
 
 /** Portales que impiden avisar. */

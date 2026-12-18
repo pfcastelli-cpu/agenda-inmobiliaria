@@ -51,7 +51,7 @@ export async function renderCambios({ el, empresaId, aviso, vigente }) {
       <div class="ad-acciones">
         ${pendiente && !c.verificado ? '<label><input type="checkbox" data-verifique> Verifiqué que es el propietario</label>' : ''}
         ${pendiente ? '<button type="button" class="ad-primary" data-aprobar>Aprobar</button> <button type="button" class="ad-quiet" data-rechazar>Rechazar</button>' : ''}
-        ${puedeAvisar(c, portales) ? '<button type="button" class="ad-primary" data-avisar>Avisar al propietario</button>' : ''}
+        ${puedeAvisar(c, portales) ? '<button type="button" class="ad-primary" data-avisar>Avisar ahora (sin esperar)</button>' : ''}
       </div>
     </li>`;
   };
