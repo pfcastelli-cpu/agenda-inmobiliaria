@@ -6,7 +6,18 @@ Actualizado: 16-dic-2026. Detalle anterior: `docs/historico/ESTADO-2026-12-02-co
 - SQL 144 y 145 ya estaban aplicados; se aplicaron 146 (cola de avisos a asesores) y 147 (reloj `avisos-asesor`, cada minuto). Siguen dormidos: no encolan nada hasta que WhatsApp esté en «nuevo», haya `plantilla_avisos_asesor` aprobada por Meta y el correo salga de modo pruebas.
 - Funciones desplegadas: avisos-asesor, whatsapp-webhook, whatsapp-enviar, enviar-correo-cita, enviar-correo-propietario, enviar-encuesta-cliente, calendario-ics, recuperar-contrasena, recordar-cliente, gestion-accesos, marcar-inmueble-no-disponible, notificar-cambio-cita. Todas rechazan llamadas sin credencial.
 - Front: pestañas con aspecto de botón y «Casos» ahora se llama «Trámites». Ensayo local: `npm run ensayo`.
-- Pendiente externo: plantilla de avisos a asesores en Meta (luego guardarla en `plantilla_avisos_asesor`), fecha de salida, apagar `correo_modo_pruebas` (solo con orden de Felipe).
+- Meta (cuenta de WhatsApp «Patrimonios Inmobiliarios», id 1605200234111118, número +57 322 3134877): las 5 plantillas de la plataforma están ACTIVAS y son de categoría Utilidad. El 18-dic se creó `aviso_cita_asesor` (Utilidad, es_CO, 2 variables: {{1}} tipo de novedad, {{2}} horario) y quedó EN REVISIÓN. Cuando Meta la apruebe: guardar `plantilla_avisos_asesor='aviso_cita_asesor'` e `idioma_avisos_asesor='es_CO'` en `agenda_whatsapp_config`. Aun así los avisos no salen hasta pasar WhatsApp a «nuevo» y apagar `correo_modo_pruebas` (solo con orden de Felipe).
+- Bandeja de WhatsApp (3d9b202): el selector de plantillas muestra el texto completo con los espacios resaltados. Las marcas «entregado/leído» no llegan fiables: el reenvío del Apps Script del bot anterior parece no pasar todos los avisos de estado de Meta (sin confirmar; falta ver su `doPost`). Se resuelve al apuntar Meta directo a Supabase.
+
+### Orden de trabajo para salir (18-dic)
+1. Meta aprueba `aviso_cita_asesor` → guardarla en la configuración (arriba).
+2. Prueba real de WhatsApp: enviar una plantilla al número de pruebas (FC, ...3188) y revisar entregado/leído.
+3. Prueba de punta a punta con alguien de fuera del equipo: reservar desde un celular, correo solo al buzón de pruebas, cancelar (citas con `es_prueba`).
+4. Limpiar 5 fallos abiertos de la agenda; revisar 35 históricos con el mismo horario, 34 vínculos sin evento y 101 registros sin inmueble.
+5. Capacitación (1 h) y una semana de práctica solo con datos [PRUEBA]; asignar supervisor a cada asesor; confirmar primer ingreso de Laura y Luisa y suscripción al calendario.
+6. Ensayar la vuelta atrás (anotar configuración previa de cada canal y versión publicada).
+7. Día de salida (solo con orden de Felipe): apagar `correo_modo_pruebas`, WhatsApp «pruebas»→«nuevo» y apagar el bot anterior, `LEADS_ENVIAR_CORREO=si`, cambiar enlaces de la web y portales a citas.patrimonios.co.
+8. Aparte: robot de SEDI para los cambios de publicación (usuario dedicado, dónde corre); renumerar `sql/150-sedi-api-vault.sql` a 151 antes de aplicarlo (la otra sesión de SEDI).
 - Ojo: hay dos SQL con número 150 (`150-aviso-automatico-cambios` aplicado y `150-sedi-api-vault` de la sesión de SEDI, sin aplicar): renumerar el segundo a 151 antes de aplicarlo.
 
 ## Carpetas y Git
