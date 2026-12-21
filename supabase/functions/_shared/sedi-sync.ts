@@ -30,6 +30,7 @@ export function filaLista(empresaId: string, g: Fila, p: Fila | undefined, ahora
     estado_inmueble: txt(g.EstadoInmueble), activo: bool(g.Activo), en_crm: bool(g.InmuebleEnCRM), cantidad_fotos: entero(g.CantidadFotos),
     en_publicaciones: !!p, estado_crm: txt(p?.EstadoInmuebleNombre), fecha_publicacion: fechaIso(p?.FechaPublicacion),
     cod_fincaraiz: txt(p?.FincaRaiz), cod_metrocuadrado: txt(p?.MetroCuadrado), cod_ciencuadras: txt(p?.CienCuadras),
+    cod_ciencuadras_id: txt(p?.CienCuadrasPropertyID),
     cod_paxzu: txt(p?.Paxzu), cod_proppit: txt(p?.Proppit), cod_mercadolibre: txt(p?.MercadoLibre),
     tipo_oferta: txt(g.TipoOfertaNombre), tipo_inmueble: txt(g.TipoInmuebleNombre), direccion: txt(g.Direccion),
     ciudad: txt(g.CiudadNombre), localidad: txt(g.LocalidadNombre), barrio: txt(g.BarrioNombre),
@@ -37,7 +38,8 @@ export function filaLista(empresaId: string, g: Fila, p: Fila | undefined, ahora
     valor_canon: num(g.ValorCanon), valor_venta: num(g.ValorVenta),
     visto_en_lista: true, lista_en: ahora,
   };
-  const { empresa_id: _e, lista_en: _l, ...paraHuella } = base;
+  // cod_ciencuadras_id no entra en la huella: no depende del detalle y así no se vuelve a pedir el detalle de todo el inventario.
+  const { empresa_id: _e, lista_en: _l, cod_ciencuadras_id: _c, ...paraHuella } = base;
   return { ...base, huella_lista: huella(Object.values(paraHuella)) };
 }
 

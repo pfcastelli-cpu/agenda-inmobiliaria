@@ -27,6 +27,12 @@ test('filaLista une listado y publicaciones y no trae datos personales', () => {
   assert.equal(f.en_publicaciones, true);
   assert.equal(f.fecha_publicacion, '2026-12-18T15:28:45.403Z'); // hora de Bogotá → UTC
   assert.ok(!JSON.stringify(f).includes('NO DEBE PASAR') && !JSON.stringify(f).includes('3000000000'));
+  // Segundo código de Ciencuadras (número interno): se guarda pero no cambia la huella del listado.
+  const conId = filaLista(EMP, g, { ...p, CienCuadrasPropertyID: 3197036 }, '2026-12-19T00:00:00.000Z');
+  assert.equal(conId.cod_ciencuadras, '155650-254');
+  assert.equal(conId.cod_ciencuadras_id, '3197036');
+  assert.equal(f.cod_ciencuadras_id, null);
+  assert.equal(conId.huella_lista, f.huella_lista);
   const sin = filaLista(EMP, g, undefined, 'x');
   assert.equal(sin.en_publicaciones, false);
   assert.equal(sin.estado_crm, null);
