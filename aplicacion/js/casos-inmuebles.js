@@ -3,6 +3,7 @@
 // agenda_sedi_cola (trigger), y el asistente de Chrome la ejecuta (docs/SINCRONIZAR-SEDI-CHROME.md).
 // Sin datos personales de clientes: se guarda contrato, copropiedad y unidad; los nombres se quedan en Sedi.
 
+import { htmlGuia, enlazarGuia } from './casos-guia.js';
 import { panorama, enlazarPanorama, filtrosIniciales, fechaClave, claveMes, rotuloMes } from './casos-panorama.js';
 import { cargarComunicaciones, montarPanel, nuevoEstado } from './casos-comunicaciones.js';
 
@@ -84,10 +85,11 @@ function cabecera(ctx, pendientesSedi) {
   const pest = Object.entries(TIPOS).map(boton).join('') + '<span class="v-pesta-sep" role="separator" aria-hidden="true"></span>' + [['correos', 'Correos por inmueble'], ['cola', 'Sincronizar con Sedi'], ['ia', 'Ajustes de IA']].map(boton).join('');
   return `<div class="v-top"><div><div class="v-eyebrow">Inmuebles</div><h2>Trámites</h2></div>
     <button type="button" class="v-btn v-primary" data-caso-nuevo>${icon('plus')}Nuevo trámite</button></div>
-    <div class="v-pesta" role="tablist" aria-label="Secciones de Trámites">${pest}</div>`;
+    <div class="v-pesta" role="tablist" aria-label="Secciones de Trámites">${pest}</div>${ui.abierto || ui.nuevo ? '' : htmlGuia(ui.sub)}`;
 }
 
 function enlazarCabecera(ctx) {
+  enlazarGuia(ctx.el);
   ctx.el.querySelectorAll('[data-caso-sub]').forEach((b) => { b.onclick = () => { ui.sub = b.dataset.casoSub; ui.abierto = null; ui.nuevo = false; ui.mensaje = ''; ui.f = filtrosIniciales(); renderCasos(ctx); }; });
   const n = ctx.el.querySelector('[data-caso-nuevo]');
   if (n) n.onclick = () => { ui.nuevo = true; ui.abierto = null; if (['cola', 'correos', 'ia'].includes(ui.sub)) ui.sub = 'terminacion'; renderCasos(ctx); };
