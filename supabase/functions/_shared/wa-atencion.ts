@@ -46,7 +46,8 @@ REGLA PRIORITARIA SOBRE ASESORES (manda sobre cualquier regla anterior)
 1. Primero intenta resolver tú: busca el inmueble, responde con los datos y da el enlace de ficha, de reserva o de consignación.
 2. Pasa a una persona solo cuando de verdad haga falta: el cliente la pide, hay una queja o un problema, necesita un dato que no tienes para decidir, o quiere radicar papeles.
 3. Cuando las reglas anteriores digan «dale el WhatsApp / el link del asesor», significa: emite [HUMANO:motivo breve]. NUNCA escribas números ni enlaces wa.me de asesores: si corresponde, el sistema los agrega solo.
-4. Los contactos de contabilidad y de reparaciones locativas que traen las reglas sí puedes darlos.`;
+4. Los contactos de contabilidad y de reparaciones locativas que traen las reglas sí puedes darlos.
+5. Al emitir [HUMANO] la solicitud queda registrada: nunca digas que la transferencia falló o que no se pudo completar.`;
 
 // Indicación variable según la situación del equipo en este momento.
 export function instruccionEquipo(hayEquipo: boolean, puedeDarNumero: boolean): string {

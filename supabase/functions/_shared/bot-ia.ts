@@ -5,6 +5,7 @@ import { INFO_EMPRESA, PROMPT_REGLAS } from './bot-prompt.ts';
 import { enlaceInmueble } from './marca-correo.ts';
 import { enviarCorreoEmpresa, esc } from './correo-empresa.ts';
 import { numerosAsesor, REGLA_PRIORITARIA, waLink } from './wa-atencion.ts';
+import { sinRazonar } from './claude.ts';
 
 // deno-lint-ignore no-explicit-any
 type Admin = any;
@@ -139,12 +140,15 @@ export function normalizarHistorial(h: MensajeHist[]): { role: 'user' | 'assista
 
 const RE_ETIQUETA = /\[(INTERES|CONSIGNAR|CONTABILIDAD|ENTREGA|HUMANO|TEMA|PERFIL|SIN_INMUEBLE)(?::([^\]]*))?\]/g;
 
+// Si la respuesta se corta a mitad de una etiqueta interna, el pedazo no debe llegarle al cliente.
+const RE_ETIQUETA_CORTADA = /\[(?:INTERES|CONSIGNAR|CONTABILIDAD|ENTREGA|HUMANO|TEMA|PERFIL|SIN_INMUEBLE)\b[^\]]*$/;
+
 export function separarEtiquetas(texto: string): { limpio: string; etiquetas: Etiqueta[] } {
   const etiquetas: Etiqueta[] = [];
   const limpio = texto.replace(RE_ETIQUETA, (_m, tipo, datos) => {
     etiquetas.push({ tipo, datos: String(datos || '').trim() });
     return '';
-  }).replace(/\n{3,}/g, '\n\n').trim();
+  }).replace(RE_ETIQUETA_CORTADA, '').replace(/\n{3,}/g, '\n\n').trim();
   return { limpio, etiquetas };
 }
 
@@ -177,7 +181,8 @@ export async function responderConIA(p: ParamsIA): Promise<{ ok: true; r: Respue
         headers: { 'x-api-key': clave, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
         body: JSON.stringify({
           model: p.cfgWA.modelo || 'claude-haiku-5-5',
-          max_tokens: 1200,
+          max_tokens: 4000,
+          ...sinRazonar(p.cfgWA.modelo || 'claude-haiku-5-5'),
           system: [
             { type: 'text', text: fijo, cache_control: { type: 'ephemeral' } },
             { type: 'text', text: variable },

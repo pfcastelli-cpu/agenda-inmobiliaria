@@ -6,6 +6,7 @@
 // Quién llama: JWT de un administrador o coordinador activo de la empresa del caso. Estilo: agenda_casos_ia_ajustes. Clave: Vault (agenda_obtener_clave_ia).
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { registrarFallo } from '../_shared/fallos.ts';
+import { sinRazonar, textoClaude } from '../_shared/claude.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -36,7 +37,7 @@ async function llamar(cred: { clave: string; proveedor: Proveedor; modelo: strin
   let r: Response;
   if (cred.proveedor === 'anthropic') {
     r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': cred.clave, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: cred.modelo, max_tokens: 1500, system: sis, messages: [{ role: 'user', content: entrada }] }), signal: AbortSignal.timeout(40000) });
+      body: JSON.stringify({ model: cred.modelo, max_tokens: 1500, ...sinRazonar(cred.modelo), system: sis, messages: [{ role: 'user', content: entrada }] }), signal: AbortSignal.timeout(40000) });
   } else if (cred.proveedor === 'openai') {
     r = await fetch('https://api.openai.com/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', Authorization: `Bearer ${cred.clave}` },
       body: JSON.stringify({ model: cred.modelo, max_completion_tokens: 1500, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: sis }, { role: 'user', content: entrada }] }), signal: AbortSignal.timeout(40000) });
@@ -46,7 +47,7 @@ async function llamar(cred: { clave: string; proveedor: Proveedor; modelo: strin
   }
   if (!r.ok) throw new Error(`IA ${r.status}`);   // nunca se registra el cuerpo ni la clave
   const c = await r.json();
-  if (cred.proveedor === 'anthropic') return String(c?.content?.[0]?.text ?? '');
+  if (cred.proveedor === 'anthropic') return textoClaude(c);
   if (cred.proveedor === 'openai') return String(c?.choices?.[0]?.message?.content ?? '');
   return String(c?.candidates?.[0]?.content?.parts?.[0]?.text ?? '');
 }

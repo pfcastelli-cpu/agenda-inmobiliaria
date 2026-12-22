@@ -9,6 +9,7 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { armarPromptFijo } from '../_shared/bot-ia.ts';
 import { INFO_EMPRESA, PROMPT_REGLAS } from '../_shared/bot-prompt.ts';
 import { conservaSentido, corregirBasico, limitarReescritura } from '../_shared/wa-revision.ts';
+import { sinRazonar } from '../_shared/claude.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -145,6 +146,7 @@ Deno.serve(async (req) => {
       body: JSON.stringify({
         model: cfgWA.modelo || 'claude-haiku-5-5',
         max_tokens: 800,
+        ...sinRazonar(cfgWA.modelo || 'claude-haiku-5-5'),
         system: [{ type: 'text', text: fijo, cache_control: { type: 'ephemeral' } }],
         tools: HERRAMIENTA,
         tool_choice: { type: 'tool', name: 'revision' },

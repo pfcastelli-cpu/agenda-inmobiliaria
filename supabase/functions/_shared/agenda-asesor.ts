@@ -5,7 +5,7 @@ export function suscripcion(base: string, token: string) {
 }
 
 export const alarmaAsesor = [
-  'BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT30M', 'DESCRIPTION:Cita en 30 minutos', 'END:VALARM',
+  'BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT1H', 'DESCRIPTION:Cita en 1 hora', 'END:VALARM',
 ];
 
 export function celularAsesor(valor: string | null) {

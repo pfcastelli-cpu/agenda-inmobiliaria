@@ -8,6 +8,7 @@
 // La clave de API (y el proveedor elegido: Anthropic, OpenAI o Google) sale de Vault vía agenda_obtener_clave_ia (solo service_role); nunca se devuelve ni se escribe en logs.
 // Falla cerrado: si la IA falla, responde algo inesperado o no hay clave, el comentario NO se muestra al propietario.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
+import { sinRazonar, textoClaude } from '../_shared/claude.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -66,7 +67,7 @@ ${comentario.slice(0, MAX_CARACTERES_ENTRADA)}
     respuesta = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': cred.clave, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: cred.modelo, max_tokens: 400, system: SISTEMA, messages: [{ role: 'user', content: entrada }] }),
+      body: JSON.stringify({ model: cred.modelo, max_tokens: 400, ...sinRazonar(cred.modelo), system: SISTEMA, messages: [{ role: 'user', content: entrada }] }),
       signal: AbortSignal.timeout(25000),
     });
   } else if (cred.proveedor === 'openai') {
@@ -104,7 +105,7 @@ ${comentario.slice(0, MAX_CARACTERES_ENTRADA)}
     throw new Error(`La IA respondió ${respuesta.status}`);
   }
   const cuerpo = await respuesta.json();
-  if (cred.proveedor === 'anthropic') return String(cuerpo?.content?.[0]?.text ?? '');
+  if (cred.proveedor === 'anthropic') return textoClaude(cuerpo);
   if (cred.proveedor === 'openai') return String(cuerpo?.choices?.[0]?.message?.content ?? '');
   return String(cuerpo?.candidates?.[0]?.content?.parts?.[0]?.text ?? '');
 }
