@@ -233,7 +233,7 @@ async function procesarEntrante(e: EntranteWA) {
     // foto, documento sin texto, video: se avisa a una persona (puede ser un comprobante)
     await admin.from('agenda_wa_conversaciones').update({ requiere_atencion: true }).eq('id', conv.id);
     await registrarPeticion(admin, conv);
-    const aviso = 'Recibimos su archivo. Para revisarlo bien, lo verá una persona del equipo. Si necesita algo más, puede escribirnos por aquí.';
+    const aviso = 'Recibimos tu archivo. Para revisarlo bien, lo verá una persona del equipo. Si necesitas algo más, puedes escribirnos por aquí.';
     const r = await enviarTexto(e.phone_number_id, e.telefono, aviso);
     await guardarSalida(conv.id, emp.empresaId, 'ia', aviso, r);
     return;

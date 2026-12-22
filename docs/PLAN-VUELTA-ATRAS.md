@@ -50,6 +50,11 @@ Completar esta tabla con capturas o valores reales (Felipe o quien haga el cambi
 - Desde Claude Code se puede pedir «vuelva atrás»: correo en pruebas, WhatsApp en «Anterior» e inventario sin escribir a la agenda. El Apps Script, el webhook de Meta y los enlaces de portales se cambian a mano.
 - Revisado el 22-dic: correo en pruebas, WhatsApp en «pruebas», inventario escribiendo a la agenda, y el Apps Script del bot anterior reenviando mensajes a la plataforma. Sin ensayar con un teléfono.
 
+## Como quedó al salir (22-dic 3:30 p. m.)
+- Antes: correo en pruebas, WhatsApp «pruebas», secreto `LEADS_ENVIAR_CORREO` sin crear. Ahora: correo real, WhatsApp «nuevo», `LEADS_ENVIAR_CORREO=si`.
+- Correo a leads: `npx --no-install supabase secrets set LEADS_ENVIAR_CORREO=no --project-ref ykiuuxludyonkhywtmgu --yes`.
+- Activadores viejos: Felipe los eliminó; la lista y sus cuentas están en `MANUAL-NO-BORRAR.md`.
+
 ## 7. Qué no se revierte
 - Citas, encuestas, leads y registros de cambios ya creados.
 - Correos ya enviados a clientes reales.

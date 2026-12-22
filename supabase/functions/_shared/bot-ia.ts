@@ -60,7 +60,7 @@ const HERRAMIENTAS = [{
   input_schema: {
     type: 'object',
     properties: {
-      codigo: { type: 'integer', description: 'Código interno (número) del inmueble, si el cliente lo da o viene en un enlace.' },
+      codigo: { type: 'integer', description: 'Código interno (número) del inmueble, si el cliente lo da o viene en un enlace. Puede tener de 1 a 4 cifras: si el cliente dice «inmueble 2», «el 45» o «código 700», ese número ES el código; búscalo de inmediato sin pedirle que lo confirme.' },
       codigo_portal: { type: 'string', description: 'Código de un portal: el número al final de un enlace de Fincaraíz (ej. 194288347), un código de Metrocuadrado (ej. 507-M7074593) o de Ciencuadras (ej. 155650-279). Los datos de NUESTRA base mandan: si el título del portal (venta/arriendo, barrio) no coincide, el portal puede estar mal rotulado; da la información de nuestra base.' },
       operacion: { type: 'string', enum: ['Arriendo', 'Venta'] },
       ciudad: { type: 'string', description: 'Ciudad, p. ej. Bogotá, Medellín, Barranquilla.' },
@@ -88,6 +88,28 @@ export async function buscarInmuebles(admin: Admin, empresaId: string, cfgEmpres
     ...(f.codigo_portal ? { p_codigo_portal: String(f.codigo_portal).replace(/[^A-Za-z0-9-]/g, '').slice(0, 40) } : {}),
   });
   if (error || !data) return { error: 'No se pudo consultar el catálogo en este momento.' };
+  const codigoPortal = String(f.codigo_portal || '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 40);
+  if (!(data.inmuebles || []).length && (Number.isInteger(f.codigo) || codigoPortal)) {
+    // Con código, los demás filtros no deben esconder el inmueble: se repite la búsqueda solo por código.
+    if (f.operacion || f.ciudad || f.tipo || f.zona || Number.isInteger(f.habitaciones_min) || Number.isFinite(f.valor_max)) {
+      return buscarInmuebles(admin, empresaId, cfgEmpresa, { codigo: f.codigo, codigo_portal: f.codigo_portal }, cfgWA);
+    }
+    // ¿Existe pero ya no se ofrece? Se le dice al cliente, en vez de «no lo encuentro» (igual que el bot anterior).
+    let q = admin.from('agenda_inmuebles').select('numero_inmueble, tipo_oferta, tipo_inmueble, ciudad, barrio').eq('empresa_id', empresaId).eq('disponible', false);
+    q = Number.isInteger(f.codigo)
+      ? q.eq('numero_inmueble', f.codigo)
+      : q.or(['codigo_fincaraiz', 'codigo_metrocuadrado', 'codigo_ciencuadras', 'codigo_ciencuadras_id'].map((c) => `${c}.ilike.${codigoPortal}`).join(','));
+    const { data: fuera } = await q.limit(1);
+    const x = fuera?.[0];
+    if (x) {
+      return {
+        total_encontrados: 0,
+        inmuebles: [],
+        inmueble_no_disponible: { codigo: x.numero_inmueble, operacion: x.tipo_oferta, tipo: x.tipo_inmueble, ciudad: x.ciudad, barrio: x.barrio },
+        nota: 'Ese inmueble SÍ existe pero ya no está disponible. Dilo así, con claridad (no digas que no lo encuentras ni des enlace de reserva ni precio), y ofrece opciones parecidas: búscalas con la misma operación, tipo y ciudad.',
+      };
+    }
+  }
   const dominio = String(cfgEmpresa.dominio_publico || 'citas.patrimonios.co').replace(/[^a-zA-Z0-9.-]/g, '');
   const base = baseEnlaces(cfgWA, dominio);
   // deno-lint-ignore no-explicit-any

@@ -22,7 +22,7 @@ test('contacto: nunca hay número si no está configurado o la empresa lo desact
 test('red de seguridad: quita enlaces de asesores y deja el de contabilidad', () => {
   const r = quitarEnlacesDeAsesor('Con gusto.\nAsesor: https://wa.me/573000000001\nContabilidad: https://wa.me/573000000009', cfg);
   assert.doesNotMatch(r, /573000000001/); assert.match(r, /573000000009/); assert.match(r, /Con gusto/);
-  assert.equal(quitarEnlacesDeAsesor('https://wa.me/573001112233', cfg), 'Un asesor le ayudará con su solicitud.');
+  assert.equal(quitarEnlacesDeAsesor('https://wa.me/573001112233', cfg), 'Un asesor te ayudará con tu solicitud.');
   assert.equal(quitarEnlacesDeAsesor('', cfg), '');
 });
 test('instrucciones: ninguna pide a la IA escribir números', () => {

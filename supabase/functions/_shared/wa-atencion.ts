@@ -30,8 +30,8 @@ export function mensajeContacto(cfgWA: Cfg, ciudad: string | null | undefined, m
   const deLaCiudad = pedida ? todos.filter((x) => llano(x.ciudad).includes(pedida) || pedida.includes(llano(x.ciudad))) : [];
   const lista = deLaCiudad.length ? deLaCiudad : todos;
   const entrada = motivo === 'sin_respuesta'
-    ? 'Seguimos pendientes de su solicitud y no queremos hacerle esperar. Puede escribirle directamente a un asesor aquí:'
-    : 'En este momento no hay un asesor conectado a este chat. Puede escribirle directamente aquí:';
+    ? 'Seguimos pendientes de tu solicitud y no queremos hacerte esperar. Puedes escribirle directamente a un asesor aquí:'
+    : 'En este momento no hay un asesor conectado a este chat. Puedes escribirle directamente aquí:';
   // Si todas las ciudades comparten un mismo número (central que transfiere), se muestra una sola vez.
   const porEnlace = new Map<string, string[]>();
   for (const x of lista) porEnlace.set(x.enlace, [...(porEnlace.get(x.enlace) || []), x.ciudad]);
@@ -56,7 +56,7 @@ export function instruccionEquipo(hayEquipo: boolean, puedeDarNumero: boolean): 
   return 'EQUIPO DISPONIBLE AHORA: NO. Si hace falta una persona, emite [HUMANO:motivo breve] y dile que su solicitud quedó registrada y que un asesor le contactará en horario de atención. No des números ni prometas respuesta inmediata.';
 }
 
-export const TONO = 'TONO OBLIGATORIO: español formal y cordial, tratando al cliente de «usted». Sin coloquialismos ni muletillas (nada de «ojo», «listo», «parce», «chévere», «de una», «tranquilo»). Frases completas, claras y breves; saludo y despedida corteses; a lo sumo un emoji sobrio y solo si aporta.';
+export const TONO = 'TONO OBLIGATORIO: español cálido y respetuoso, tuteando siempre al cliente (de «tú», nunca de «usted» ni de «vos»), aunque las frases de ejemplo de las reglas estén en «usted». Sin coloquialismos ni muletillas (nada de «ojo», «listo», «parce», «chévere», «de una», «tranquilo»). Frases completas, claras y breves; saludo y despedida corteses; a lo sumo un emoji sobrio y solo si aporta.';
 
 // Red de seguridad: si la IA igual escribe un enlace de WhatsApp que no es de contabilidad ni de locativas, se quita esa línea.
 export function quitarEnlacesDeAsesor(texto: string, cfgWA: Cfg): string {
@@ -65,7 +65,7 @@ export function quitarEnlacesDeAsesor(texto: string, cfgWA: Cfg): string {
   const re = /(?:wa\.me\/|api\.whatsapp\.com\/send\/?\?phone=)\+?(\d+)/gi;
   const lineas = String(texto || '').split('\n').filter((l) => [...l.matchAll(re)].every((m) => permitidos.includes(m[1])));
   const limpio = lineas.join('\n').replace(/\n{3,}/g, '\n\n').trim();
-  return limpio || (String(texto || '').trim() ? 'Un asesor le ayudará con su solicitud.' : '');
+  return limpio || (String(texto || '').trim() ? 'Un asesor te ayudará con tu solicitud.' : '');
 }
 
 // ¿La petición de ayuda es nueva? (nunca pidió, ya le contestó un asesor después, o la anterior tiene más de un día)

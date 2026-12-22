@@ -141,7 +141,22 @@ Actualizado: 22-dic-2026. Detalle anterior: `docs/historico/ESTADO-2026-12-02-co
 - Ensayo del bot sin escribir ni enviar: función `whatsapp-simular` (no incluye la clasificación ni el contexto del webhook).
 - Por decidir: `radicacion_activa` envía el enlace para radicar solo, y la regla del negocio dice que se radica con un asesor.
 
-## 22-dic (tarde): preparación de la salida (NADA apagado ni encendido todavía)
+## 22-dic 3:30 p. m.: SALIÓ A PRODUCCIÓN (orden de Felipe)
+- `correo_modo_pruebas=false`, WhatsApp `modo='nuevo'`, secreto `LEADS_ENVIAR_CORREO=si` (solo leads que entren desde esa hora). Felipe eliminó antes los activadores viejos.
+- Volver atrás: `docs/PLAN-VUELTA-ATRAS.md` (correo en pruebas; WhatsApp «anterior»; `npx supabase secrets set LEADS_ENVIAR_CORREO=no`; recrear activadores).
+- WhatsApp confirmado 3:35 p. m.: el bot nuevo contestó y al celular llegó una sola respuesta (el viejo se calló).
+- Falta confirmar: reserva real de una persona externa, primer lead con correo, recordatorio y resumen del asesor, cierre de las páginas viejas y de calendly, enlaces de web y portales.
+
+## 22-dic 4 p. m.: bot con tuteo y aviso de «no disponible» (PUBLICADO con OK de Felipe)
+- `whatsapp-webhook`, `whatsapp-respaldo` y `whatsapp-simular` desplegadas. Cambios SIN commit en `bot-prompt.ts`, `wa-atencion.ts`, `bot-ia.ts`, `whatsapp-webhook` y una prueba. Falta ver una conversación real después de publicar.
+- Felipe cambió la regla de la organización: el WhatsApp tutea; correos y ayudas de redacción de asesores siguen en «usted».
+- Inmueble 700: SEDI lo tiene «Arrendado» y sin portales, pero patrimonios.co lo sigue mostrando y su botón «Agenda cita» apunta al Google Calendar viejo.
+
+## 22-dic: días cerrados (SQL 157 APLICADO)
+- `agenda_dias_cerrados` (24 y 31-dic, 2026–2035) y `agenda_configuracion.cierra_festivos=true`; `agenda_dia_cerrado` entra en `agenda_cruza_reunion` y en el disparador de citas. Probado: 0 horas de visita y captación en esas fechas. Sin pantalla para editarlo. Sin commit.
+- Agenda de Luis 23 y 26-dic comparada con «Citas Bogotá» de Google: coincide.
+
+## 22-dic (tarde): preparación de la salida
 - Lista de activadores a eliminar el día de salida, por cuenta, y horarios viejos de reservas: `docs/MANUAL-NO-BORRAR.md`. Las páginas viejas de Google Calendar (cuenta info@) se dejan sin horarios y con el enlace nuevo; Felipe no pidió el respaldo de confirmación automática.
 - SQL 156 aplicado: `agenda_asesores.horario_semanal` (horario por día para visitas; manda sobre la ficha y «Mi disponibilidad»). Cargado a Luis, Laura y Luisa igual a las páginas viejas. Sin pantalla para editarlo. Quitar: `update agenda_asesores set horario_semanal = null`.
 - Medellín: 0 inmuebles disponibles (de 4).
