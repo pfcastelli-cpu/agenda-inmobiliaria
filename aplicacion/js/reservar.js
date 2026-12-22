@@ -4,6 +4,7 @@ import { aplicarMarcaPublica } from './marca-publica.js';
 import './teclado-publico.js';
 import { pasosReserva, resumenVisita, estadoVisita } from './visita-presentacion.js';
 import '../estilos/visita.css';
+import { cargarDiasCerrados, esDiaCerrado } from './dias-cerrados.js';
 
 const raiz = document.getElementById('pu-main');
 
@@ -71,7 +72,7 @@ function proximasFechasHabiles(cantidad, desdeISO = null) {
     if (desde > cursor) cursor.setTime(desde.getTime());
   }
   while (out.length < cantidad) {
-    if (cursor.getDay() !== 0) {
+    if (cursor.getDay() !== 0 && !esDiaCerrado(cursor)) {
       out.push(new Date(cursor));
     }
     cursor.setDate(cursor.getDate() + 1);
@@ -142,6 +143,7 @@ async function buscarInmueble(numero) {
   const [{ data, error }] = await Promise.all([
     supabase.rpc('agenda_info_publica_inmueble', { p_numero_inmueble: numero, p_host: hostActual() }),
     cargarFormatoHora(),
+    cargarDiasCerrados(hostActual()),
   ]);
   if (error) {
     state.paso = 'error';

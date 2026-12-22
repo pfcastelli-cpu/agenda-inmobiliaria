@@ -152,7 +152,8 @@ Actualizado: 22-dic-2026. Detalle anterior: `docs/historico/ESTADO-2026-12-02-co
 - Felipe cambió la regla de la organización: el WhatsApp tutea; correos y ayudas de redacción de asesores siguen en «usted».
 - Inmueble 700: SEDI lo tiene «Arrendado» y sin portales, pero patrimonios.co lo sigue mostrando y su botón «Agenda cita» apunta al Google Calendar viejo.
 
-## 22-dic: días cerrados (SQL 157 APLICADO)
+## 22-dic: días cerrados (SQL 157 y 158 APLICADOS)
+- Las páginas de reserva y del arrendatario ocultan esos días (`dias-cerrados.js`). Luis: almuerzo 12–1 lunes a viernes en `horario_semanal`.
 - `agenda_dias_cerrados` (24 y 31-dic, 2026–2035) y `agenda_configuracion.cierra_festivos=true`; `agenda_dia_cerrado` entra en `agenda_cruza_reunion` y en el disparador de citas. Probado: 0 horas de visita y captación en esas fechas. Sin pantalla para editarlo. Sin commit.
 - Agenda de Luis 23 y 26-dic comparada con «Citas Bogotá» de Google: coincide.
 

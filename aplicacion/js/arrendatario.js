@@ -4,6 +4,7 @@ import './teclado-publico.js';
 import { esDemo, llamarDemo, confirmarDemo, montarBannerDemo } from './simulador-visita.js';
 import { estadoVisita, resumenVisita } from './visita-presentacion.js';
 import '../estilos/visita.css';
+import { cargarDiasCerrados, esDiaCerrado } from './dias-cerrados.js';
 
 // Acuerdo de horario de una visita a un inmueble arrendado. Esta página la usan DOS personas con
 // enlaces distintos: el arrendatario (/arrendatario/<token>) y el cliente que visita
@@ -184,7 +185,7 @@ async function cargar() {
   }
   render();
   try {
-    await recargar();
+    await Promise.all([recargar(), cargarDiasCerrados()]);
     state.paso = 'principal';
   } catch (e) {
     state.paso = 'error';
@@ -647,6 +648,7 @@ function fechasCandidatas() {
     f.setDate(f.getDate() + n);
     const dow = f.getDay() || 7;
     if (permitidos.length && !permitidos.includes(dow)) continue;
+    if (esDiaCerrado(f)) continue;
     out.push(f);
   }
   return out;
@@ -1128,7 +1130,7 @@ function cablear() {
       const f = fechaDe(state.hoy);
       f.setDate(f.getDate() + n);
       const dow = f.getDay();
-      if (dow >= 1 && dow <= 5) habiles.push(iso(f));
+      if (dow >= 1 && dow <= 5 && !esDiaCerrado(f)) habiles.push(iso(f));
     }
     state.franjaFechas = habiles;
     if (!state.franjaRangos.length) state.franjaRangos = [{ desde: '08:00', hasta: '10:00' }];
